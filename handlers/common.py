@@ -164,7 +164,7 @@ async def help_handler(message: Message):
         "/appoint @user [фракция] [лидер|зам] [тип]\n"
         "/dismiss @user [причина]\n"
         "/card [@user]\n"
-        "/inactive @user [yes|no]\n"
+        "/inactive @user [да|нет]\n"
         "/rep @user [+N|-N]\n\n"
         "‼️ НАКАЗАНИЯ ЛИДЕРАМ:\n"
         "/reprimand @user [причина]\n"
