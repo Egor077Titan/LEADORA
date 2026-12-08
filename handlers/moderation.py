@@ -101,7 +101,7 @@ async def banlist_handler(message: Message):
     if not rows:
         await message.answer("В этой беседе нет забаненных.")
         return
-    text = "⛔ **Забаненные в этой беседе:**\n\n"
+    text = "⛔ ЗАБАНЕННЫЕ В ЭТОЙ БЕСЕДЕ:\n\n"
     for u_id, reason, end_time in rows:
         t = ""
         if end_time:
@@ -312,7 +312,7 @@ async def info_handler(message: Message):
     ban = rb[0] if rb else "Нет"
     role_name = "Владелец" if target_id == OWNER_ID else {2: "Старший", 1: "Младший"}.get(role, "Участник")
     await message.answer(
-        f"👤 **Информация о {name}**\n"
+        f"👤 ИНФОРМАЦИЯ О {name}\n"
         f"🆔 ID: {target_id}\n"
         f"👑 Роль: {role_name}\n"
         f"⚠️ Варны: {warns}/3\n"
@@ -378,5 +378,5 @@ async def nlist_handler(message: Message):
     if not rows:
         await message.answer("В этой беседе пока никому не установлены ники.")
         return
-    text = "🏷️ **Список ников в беседе:**\n\n" + "\n".join(f"• [id{u}|{n}]" for u, n in rows)
+    text = "🏷️ СПИСОК НИКОВ В БЕСЕДЕ:\n\n" + "\n".join(f"• [id{u}|{n}]" for u, n in rows)
     await message.answer(text)
