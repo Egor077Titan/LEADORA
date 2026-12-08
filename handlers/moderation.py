@@ -425,3 +425,46 @@ async def setrole_handler(message: Message):
         await message.answer(f"✅ С пользователя {name} сняты все права в этой беседе.")
     else:
         await message.answer(f"✅ {name} получил уровень доступа {level} в этой беседе.")
+
+
+@bp.on.message(text="/staff")
+async def staff_handler(message: Message):
+    if not message.chat_id:
+        await message.answer("Эта команда работает только в беседах.")
+        return
+
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT user_id, role FROM roles WHERE chat_id=? AND role > 0 ORDER BY role DESC",
+            (message.chat_id,)
+        ).fetchall()
+
+    from config import OWNER_ID
+    
+    text = "👑 СОСТАВ СТАФФА В ЭТОЙ БЕСЕДЕ:\n\n"
+    
+    if OWNER_ID:
+        owner_mention = await get_mention(message, OWNER_ID, message.chat_id)
+        text += f"👑 Владелец бота: {owner_mention}\n\n"
+
+    if not rows:
+        text += "В этой беседе пока нет назначенных модераторов (используйте /setrole)."
+        await message.answer(text)
+        return
+
+    seniors = []
+    juniors = []
+
+    for user_id, role in rows:
+        mention = await get_mention(message, user_id, message.chat_id)
+        if role == 2:
+            seniors.append(f"• {mention}")
+        elif role == 1:
+            juniors.append(f"• {mention}")
+
+    if seniors:
+        text += "🔹 СТАРШИЕ МОДЕРАТОРЫ:\n" + "\n".join(seniors) + "\n\n"
+    if juniors:
+        text += "🔸 МЛАДШИЕ МОДЕРАТОРЫ:\n" + "\n".join(juniors) + "\n\n"
+        
+    await message.answer(text)
