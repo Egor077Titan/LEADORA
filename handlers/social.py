@@ -82,17 +82,17 @@ async def rem_p(message: Message):
     await _apply_punishment(message, "p", False, "/unnotice")
 
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher add"))
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher_add"))
 async def add_watcher(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
         await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
-    if len(parts) < 4:
-        await message.answer("Использование: /watcher add @user [фракция]")
+    if len(parts) < 3:
+        await message.answer("Использование: /watcher_add @user [фракция]")
         return
-    target_id = await get_id_from_arg(message, parts[2])
-    faction = resolve_faction(parts[3])
+    target_id = await get_id_from_arg(message, parts[1])
+    faction = resolve_faction(parts[2])
     if not target_id or not faction:
         await message.answer("Пользователь или фракция не найдены.")
         return
@@ -109,17 +109,17 @@ async def add_watcher(message: Message):
         await message.answer("Этот пользователь уже является следящим за данной фракцией.")
 
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher remove"))
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher_remove"))
 async def rem_watcher(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
         await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
-    if len(parts) < 4:
-        await message.answer("Использование: /watcher remove @user [фракция]")
+    if len(parts) < 3:
+        await message.answer("Использование: /watcher_remove @user [фракция]")
         return
-    target_id = await get_id_from_arg(message, parts[2])
-    faction = resolve_faction(parts[3])
+    target_id = await get_id_from_arg(message, parts[1])
+    faction = resolve_faction(parts[2])
     if not target_id or not faction:
         await message.answer("Пользователь или фракция не найдены.")
         return
@@ -150,7 +150,7 @@ async def list_watchers(message: Message):
     await message.answer(text)
 
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf add"))
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_add"))
 async def add_chat_target(message: Message):
     if not message.chat_id:
         await message.answer("Эту команду нужно писать прямо в той беседе, которую хотите добавить.")
@@ -158,11 +158,11 @@ async def add_chat_target(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
         await message.answer("У вас нет прав.")
         return
-    parts = message.text.split(maxsplit=2)
-    if len(parts) < 3:
-        await message.answer("Использование: /conf add [имя]. Пример: /conf add Main")
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2:
+        await message.answer("Использование: /conf_add [имя]. Пример: /conf_add Main")
         return
-    name = parts[2].strip()
+    name = parts[1].strip()
     try:
         with get_db() as conn:
             conn.execute(
@@ -174,7 +174,7 @@ async def add_chat_target(message: Message):
         await message.answer(f"Ошибка (возможно, беседа с таким именем уже есть): {e}")
 
 
-@bp.on.message(text="/conf list")
+@bp.on.message(text="/conf_list")
 async def list_chat_targets(message: Message):
     with get_db() as conn:
         rows = conn.execute("SELECT name, chat_id FROM chat_targets ORDER BY name").fetchall()
