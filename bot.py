@@ -10,7 +10,7 @@ from handlers import common, moderation, leaders, social
 from handlers.common import check_ban
 
 
-# ---------- Healthcheck (нужен Bothost) ----------
+# ---------- Healthcheck для Bothost ----------
 class HealthCheckHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -35,6 +35,7 @@ print(f"📁 DB path: {DB_PATH}")
 init_db()
 bot = Bot(token=TOKEN)
 
+# ПОДКЛЮЧАЕМ ВСЕ ФАЙЛЫ С КОМАНДАМИ
 common.bp.load(bot)
 moderation.bp.load(bot)
 leaders.bp.load(bot)
