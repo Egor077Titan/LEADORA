@@ -10,16 +10,16 @@ from handlers.common import (
 bp = Blueprint("leaders")
 
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/server add"))
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/server_add"))
 async def add_server(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
         await message.answer("Только создатель бота может добавлять сервера.")
         return
-    parts = message.text.split(maxsplit=2)
-    if len(parts) < 3:
-        await message.answer("Использование: /server add [название]. Пример: /server add RU-1")
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2:
+        await message.answer("Использование: /server_add [название]. Пример: /server_add RU-1")
         return
-    name = parts[2].strip()
+    name = parts[1].strip()
     try:
         with get_db() as conn:
             conn.execute("INSERT INTO servers (name) VALUES (?)", (name,))
@@ -28,22 +28,22 @@ async def add_server(message: Message):
         await message.answer(f"Ошибка (возможно, такой сервер уже есть): {e}")
 
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/faction add"))
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/faction_add"))
 async def add_faction(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
         await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
-    if len(parts) < 4 or not parts[2].isdigit():
-        await message.answer("Использование: /faction add [id_сервера] [название] [макс_дней]\nПример: /faction add 1 Мэрия 30")
+    if len(parts) < 3 or not parts[1].isdigit():
+        await message.answer("Использование: /faction_add [id_сервера] [название] [макс_дней]\nПример: /faction_add 1 Мэрия 30")
         return
-    server_id = int(parts[2])
+    server_id = int(parts[1])
     max_days = 0
     if parts[-1].isdigit():
         max_days = int(parts[-1])
-        name = " ".join(parts[3:-1])
+        name = " ".join(parts[2:-1])
     else:
-        name = " ".join(parts[3:])
+        name = " ".join(parts[2:])
     if not name:
         await message.answer("Укажите название фракции.")
         return
@@ -58,7 +58,7 @@ async def add_faction(message: Message):
         await message.answer(f"Ошибка: {e}")
 
 
-@bp.on.message(text="/faction list")
+@bp.on.message(text="/faction_list")
 async def list_factions(message: Message):
     with get_db() as conn:
         rows = conn.execute(
@@ -68,7 +68,7 @@ async def list_factions(message: Message):
     if not rows:
         await message.answer("Список фракций пуст.")
         return
-    text = "🌍 **Список фракций:**\n\n"
+    text = "🌍 СПИСОК ФРАКЦИЙ:\n\n"
     for fid, fname, sname, max_d in rows:
         text += f"• #{fid} — {fname} ({sname}, макс. {max_d} дн.)\n"
     await message.answer(text)
