@@ -391,26 +391,28 @@ async def setrole_handler(message: Message):
     parts = message.text.split()
     args = parts[1:]
 
+    target_id = 0
+    level = -1
+
     if message.reply_message:
         target_id = message.reply_message.from_id
+        if args and args[0].isdigit():
+            level = int(args[0])
     else:
-        if not args:
-            await message.answer("Ответьте на сообщение или укажите @username.")
+        if len(args) >= 2:
+            target_id = await get_id_from_arg(message, args[0])
+            if args[1].isdigit():
+                level = int(args[1])
+        elif len(args) == 1 and args[0].isdigit():
+            await message.answer("Вы указали уровень, но не указали пользователя. Ответьте на его сообщение или напишите /setrole @user 1")
             return
-        target_id = await get_id_from_arg(message, args[0])
-        args = args[1:]
 
     if not target_id:
-        await message.answer("Пользователь не найден.")
+        await message.answer("Пользователь не найден. Ответьте на сообщение или укажите @user и уровень.")
         return
 
-    if not args or not args[0].isdigit():
-        await message.answer("Использование: /setrole @user [уровень]. Уровни: 1 (младший), 2 (старший), 0 (снять права).")
-        return
-
-    level = int(args[0])
     if level not in (0, 1, 2):
-        await message.answer("Уровень должен быть 0, 1 или 2.")
+        await message.answer("Укажите уровень: 0 (снять), 1 (младший), 2 (старший).\nПример: /setrole @user 1 (или в ответ на сообщение)")
         return
 
     with get_db() as conn:
