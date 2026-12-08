@@ -8,7 +8,6 @@ bp = Blueprint("common")
 
 USER_NAME_CACHE = {}
 
-
 async def get_user_name(message: Message, user_id: int) -> str:
     if user_id in USER_NAME_CACHE:
         return USER_NAME_CACHE[user_id]
@@ -29,7 +28,6 @@ async def get_user_name(message: Message, user_id: int) -> str:
         pass
     return f"id{user_id}"
 
-
 async def get_mention(message: Message, user_id: int, chat_id: int = None) -> str:
     if chat_id:
         try:
@@ -44,7 +42,6 @@ async def get_mention(message: Message, user_id: int, chat_id: int = None) -> st
             pass
     name = await get_user_name(message, user_id)
     return f"[id{user_id}|{name}]"
-
 
 async def get_id_from_arg(message: Message, arg: str) -> int:
     arg = arg.replace("@", "").strip()
@@ -63,7 +60,6 @@ async def get_id_from_arg(message: Message, arg: str) -> int:
     except Exception:
         pass
     return 0
-
 
 async def has_role(message: Message, required_level: int) -> bool:
     if not message.from_id:
@@ -89,7 +85,6 @@ async def has_role(message: Message, required_level: int) -> bool:
         pass
     return False
 
-
 async def check_ban(user_id: int, chat_id: int) -> bool:
     try:
         with get_db() as conn:
@@ -107,7 +102,6 @@ async def check_ban(user_id: int, chat_id: int) -> bool:
     except Exception:
         pass
     return False
-
 
 def resolve_faction(name_or_id: str):
     with get_db() as conn:
@@ -127,11 +121,9 @@ def resolve_faction(name_or_id: str):
             return None
         return {"id": row[0], "name": row[1], "server": row[2], "max_days": row[3]}
 
-
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/start"))
 async def start_handler(message: Message):
     await message.answer("Привет! Я бот-менеджер фракций. Напиши /help, чтобы увидеть список команд.")
-
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/help"))
 async def help_handler(message: Message):
