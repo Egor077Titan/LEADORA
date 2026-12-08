@@ -58,7 +58,7 @@ async def add_faction(message: Message):
         await message.answer(f"Ошибка: {e}")
 
 
-@bp.on.message(text="/faction_list")
+@bp.on.message(func=lambda m: m.text and m.text.lower() == "/faction_list")
 async def list_factions(message: Message):
     with get_db() as conn:
         rows = conn.execute(
@@ -74,7 +74,7 @@ async def list_factions(message: Message):
     await message.answer(text)
 
 
-@bp.on.message(text=["/leaders", "/leaders_list"])
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/leaders"))
 async def list_leaders(message: Message):
     with get_db() as conn:
         rows = conn.execute(
@@ -254,7 +254,7 @@ def _build_card(user_id, user_name, faction, leader_row, v_count, p_count):
     )
 
 
-@bp.on.message(text="/card")
+@bp.on.message(func=lambda m: m.text and m.text.lower() == "/card")
 async def card_self(message: Message):
     await _send_card(message, message.from_id)
 
