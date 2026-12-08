@@ -140,7 +140,7 @@ async def list_watchers(message: Message):
     if not rows:
         await message.answer("Следящих пока нет.")
         return
-    text = "👁️ СЛЕДЯЩИЕ:\n\n"
+    text = "👁️ СПИСОК СЛЕДЯЩИХ:\n\n"
     current = None
     for uid, fname, fid in rows:
         if fid != current:
