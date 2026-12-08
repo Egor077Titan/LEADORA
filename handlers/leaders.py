@@ -13,29 +13,29 @@ bp = Blueprint("leaders")
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/server add"))
 async def add_server(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("Only owner can do that.")
+        await message.answer("Только создатель бота может добавлять сервера.")
         return
     parts = message.text.split(maxsplit=2)
     if len(parts) < 3:
-        await message.answer("Usage: /server add [name]")
+        await message.answer("Использование: /server add [название]. Пример: /server add RU-1")
         return
     name = parts[2].strip()
     try:
         with get_db() as conn:
             conn.execute("INSERT INTO servers (name) VALUES (?)", (name,))
-        await message.answer(f"✅ Server «{name}» added.")
+        await message.answer(f"✅ Сервер «{name}» добавлен.")
     except Exception as e:
-        await message.answer(f"Error: {e}")
+        await message.answer(f"Ошибка (возможно, такой сервер уже есть): {e}")
 
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/faction add"))
 async def add_faction(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
     if len(parts) < 4 or not parts[2].isdigit():
-        await message.answer("Usage: /faction add [server_id] [name] [max_days]")
+        await message.answer("Использование: /faction add [id_сервера] [название] [макс_дней]\nПример: /faction add 1 Мэрия 30")
         return
     server_id = int(parts[2])
     max_days = 0
@@ -45,7 +45,7 @@ async def add_faction(message: Message):
     else:
         name = " ".join(parts[3:])
     if not name:
-        await message.answer("Specify faction name.")
+        await message.answer("Укажите название фракции.")
         return
     try:
         with get_db() as conn:
@@ -53,9 +53,9 @@ async def add_faction(message: Message):
                 "INSERT INTO factions (server_id, name, max_days) VALUES (?,?,?)",
                 (server_id, name, max_days),
             )
-        await message.answer(f"✅ Faction «{name}» added (max_days={max_days}).")
+        await message.answer(f"✅ Фракция «{name}» добавлена (макс. срок: {max_days} дн.).")
     except Exception as e:
-        await message.answer(f"Error: {e}")
+        await message.answer(f"Ошибка: {e}")
 
 
 @bp.on.message(text="/faction list")
@@ -66,11 +66,11 @@ async def list_factions(message: Message):
             "FROM factions f JOIN servers s ON s.id=f.server_id ORDER BY f.id"
         ).fetchall()
     if not rows:
-        await message.answer("No factions yet.")
+        await message.answer("Список фракций пуст.")
         return
-    text = "🌍 Factions:\n\n"
+    text = "🌍 **Список фракций:**\n\n"
     for fid, fname, sname, max_d in rows:
-        text += f"• #{fid} — {fname} ({sname}, max {max_d} d.)\n"
+        text += f"• #{fid} — {fname} ({sname}, макс. {max_d} дн.)\n"
     await message.answer(text)
 
 
@@ -86,19 +86,19 @@ def _norm_rank(raw: str) -> str:
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/appoint"))
 async def appoint_leader(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
     if len(parts) < 3:
-        await message.answer("Usage: /appoint @user [faction] [leader|deputy] [type]")
+        await message.answer("Использование: /appoint @user [фракция] [leader|deputy] [тип]\nПример: /appoint @user Мэрия leader Обзвон")
         return
     target_id = await get_id_from_arg(message, parts[1])
     if not target_id:
-        await message.answer("User not found.")
+        await message.answer("Не удалось найти такого пользователя.")
         return
     faction = resolve_faction(parts[2])
     if not faction:
-        await message.answer("Faction not found.")
+        await message.answer("Фракция не найдена.")
         return
     rank = _norm_rank(parts[3]) if len(parts) > 3 else "leader"
     appoint_type = " ".join(parts[4:]) if len(parts) > 4 else "Обзвон"
@@ -111,27 +111,25 @@ async def appoint_leader(message: Message):
                 (target_id, faction["id"], rank, now, appoint_type),
             )
         name = await get_mention(message, target_id)
-        await message.answer(
-            f"✅ {name} appointed as {rank} of «{faction['name']}».\nType: {appoint_type}"
-        )
+        await message.answer(f"✅ {name} назначен на должность ({rank}) фракции «{faction['name']}».\n📦 Тип: {appoint_type}")
     except Exception as e:
-        await message.answer(f"Error (already active?): {e}")
+        await message.answer(f"Ошибка (возможно, пользователь уже лидер): {e}")
 
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/dismiss"))
 async def remove_leader(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split(maxsplit=2)
     if len(parts) < 2:
-        await message.answer("Usage: /dismiss @user [reason]")
+        await message.answer("Использование: /dismiss @user [причина]")
         return
     target_id = await get_id_from_arg(message, parts[1])
     if not target_id:
-        await message.answer("User not found.")
+        await message.answer("Пользователь не найден.")
         return
-    reason = parts[2] if len(parts) > 2 else "Not specified"
+    reason = parts[2] if len(parts) > 2 else "Не указана"
     now = datetime.datetime.now().isoformat()
     with get_db() as conn:
         row = conn.execute(
@@ -139,24 +137,24 @@ async def remove_leader(message: Message):
             (target_id,),
         ).fetchone()
         if not row:
-            await message.answer("No active leader with this ID.")
+            await message.answer("У пользователя нет активной лидерки.")
             return
         conn.execute(
             "UPDATE leaders SET is_active=0, removed_at=? WHERE id=?",
             (now, row[0]),
         )
     name = await get_mention(message, target_id)
-    await message.answer(f"✅ {name} dismissed. 📝 {reason}")
+    await message.answer(f"✅ {name} снят с должности.\n📝 Причина: {reason}")
 
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/inactive"))
 async def inactive_cmd(message: Message):
     if not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
     if len(parts) < 3 or parts[2].lower() not in ("yes", "no", "да", "нет"):
-        await message.answer("Usage: /inactive @user [yes|no]")
+        await message.answer("Использование: /inactive @user [yes|no]")
         return
     target_id = await get_id_from_arg(message, parts[1])
     val = 1 if parts[2].lower() in ("yes", "да") else 0
@@ -164,17 +162,17 @@ async def inactive_cmd(message: Message):
         conn.execute("UPDATE leaders SET inactive=? WHERE user_id=? AND is_active=1",
                      (val, target_id))
     name = await get_mention(message, target_id)
-    await message.answer(f"{name}: inactive = {'Yes' if val else 'No'}")
+    await message.answer(f"{name}: статус неактива = {'Да' if val else 'Нет'}")
 
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/rep "))
 async def rep_cmd(message: Message):
     if not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
     if len(parts) < 3:
-        await message.answer("Usage: /rep @user [+N|-N]")
+        await message.answer("Использование: /rep @user [+N|-N]. Пример: /rep @user +5")
         return
     target_id = await get_id_from_arg(message, parts[1])
     delta = parts[2]
@@ -186,7 +184,7 @@ async def rep_cmd(message: Message):
         else:
             v = int(delta)
     except ValueError:
-        await message.answer("Specify +N or -N.")
+        await message.answer("Укажите число с плюсом или минусом (например, +5 или -3).")
         return
     with get_db() as conn:
         conn.execute("UPDATE leaders SET extra_rep = extra_rep + ? "
@@ -194,7 +192,7 @@ async def rep_cmd(message: Message):
         row = conn.execute("SELECT extra_rep FROM leaders WHERE user_id=? AND is_active=1",
                            (target_id,)).fetchone()
     name = await get_mention(message, target_id)
-    await message.answer(f"{name}: rep = {row[0] if row else 0}")
+    await message.answer(f"{name}: дополнительная репутация изменена. Теперь: {row[0] if row else 0}")
 
 
 def _build_card(user_id, user_name, faction, leader_row, v_count, p_count):
@@ -236,7 +234,7 @@ async def card_other(message: Message):
     parts = message.text.split(maxsplit=1)
     target_id = await get_id_from_arg(message, parts[1]) if len(parts) > 1 else 0
     if not target_id:
-        await message.answer("User not found.")
+        await message.answer("Пользователь не найден.")
         return
     await _send_card(message, target_id)
 
@@ -248,7 +246,7 @@ async def _send_card(message: Message, user_id: int):
             (user_id,),
         ).fetchone()
         if not leader:
-            await message.answer("This user has no active leader position.")
+            await message.answer("У этого пользователя нет активной лидерки.")
             return
         faction = conn.execute(
             "SELECT f.*, s.name AS server_name FROM factions f "
