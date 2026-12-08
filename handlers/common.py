@@ -128,12 +128,12 @@ def resolve_faction(name_or_id: str):
         return {"id": row[0], "name": row[1], "server": row[2], "max_days": row[3]}
 
 
-@bp.on.message(text="/start")
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/start"))
 async def start_handler(message: Message):
     await message.answer("Привет! Я бот-менеджер фракций. Напиши /help, чтобы увидеть список команд.")
 
 
-@bp.on.message(text="/help")
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/help"))
 async def help_handler(message: Message):
     text = (
         "🛡️ МОДЕРАЦИЯ (команды на англ.):\n"
@@ -161,7 +161,7 @@ async def help_handler(message: Message):
         "/faction_list - Список всех фракций\n"
         "/leaders - Список всех лидеров\n\n"
         "🅰️ УПРАВЛЕНИЕ ЛИДЕРАМИ:\n"
-        "/appoint @user [фракция] [leader|deputy] [тип]\n"
+        "/appoint @user [фракция] [лидер|зам] [тип]\n"
         "/dismiss @user [причина]\n"
         "/card [@user]\n"
         "/inactive @user [yes|no]\n"
