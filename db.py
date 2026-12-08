@@ -22,7 +22,6 @@ def init_db():
     with get_db() as conn:
         c = conn.cursor()
 
-        # --- Старые таблицы (модерация) ---
         c.execute("""CREATE TABLE IF NOT EXISTS warns
                      (user_id INTEGER, chat_id INTEGER, count INTEGER,
                       PRIMARY KEY (user_id, chat_id))""")
@@ -36,7 +35,6 @@ def init_db():
                      (user_id INTEGER, chat_id INTEGER, reason TEXT, end_time TEXT,
                       PRIMARY KEY (user_id, chat_id))""")
 
-        # --- Серверы / фракции ---
         c.execute("""CREATE TABLE IF NOT EXISTS servers
                      (id INTEGER PRIMARY KEY AUTOINCREMENT,
                       name TEXT UNIQUE NOT NULL)""")
@@ -47,7 +45,6 @@ def init_db():
                       max_days INTEGER DEFAULT 0,
                       UNIQUE(server_id, name))""")
 
-        # --- Лидеры ---
         c.execute("""CREATE TABLE IF NOT EXISTS leaders
                      (id INTEGER PRIMARY KEY AUTOINCREMENT,
                       user_id INTEGER NOT NULL,
@@ -62,17 +59,15 @@ def init_db():
         c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_leaders_active
                      ON leaders(user_id, faction_id) WHERE is_active = 1""")
 
-        # --- Наказания ---
         c.execute("""CREATE TABLE IF NOT EXISTS punishments
                      (id INTEGER PRIMARY KEY AUTOINCREMENT,
                       leader_id INTEGER NOT NULL,
-                      ptype TEXT NOT NULL,       -- 'v' выговор | 'p' пред
+                      ptype TEXT NOT NULL,
                       reason TEXT,
                       issued_by INTEGER,
                       issued_at TEXT NOT NULL,
                       active INTEGER DEFAULT 1)""")
 
-        # --- Следящие ---
         c.execute("""CREATE TABLE IF NOT EXISTS watchers
                      (id INTEGER PRIMARY KEY AUTOINCREMENT,
                       user_id INTEGER NOT NULL,
@@ -81,7 +76,6 @@ def init_db():
                       added_at TEXT,
                       UNIQUE(user_id, faction_id))""")
 
-        # --- Беседы для инвайта ---
         c.execute("""CREATE TABLE IF NOT EXISTS chat_targets
                      (id INTEGER PRIMARY KEY AUTOINCREMENT,
                       name TEXT UNIQUE NOT NULL,
