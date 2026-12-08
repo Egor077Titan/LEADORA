@@ -5,12 +5,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from vkbottle.bot import Bot, Message
 
 from config import TOKEN, DB_PATH
-from db import init_db, get_db
+from db import init_db
 from handlers import common, moderation, leaders, social
 from handlers.common import check_ban
 
 
-# ---------- Healthcheck для Render/Bothost ----------
+# ---------- Healthcheck (нужен Bothost) ----------
 class HealthCheckHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -30,18 +30,17 @@ def run_health_server():
 threading.Thread(target=run_health_server, daemon=True).start()
 
 
-# ---------- Инициализация ----------
+# ---------- Init ----------
+print(f"📁 DB path: {DB_PATH}")
 init_db()
 bot = Bot(token=TOKEN)
 
-# Порядок важен: специфичные команды грузим раньше
 common.bp.load(bot)
 moderation.bp.load(bot)
 leaders.bp.load(bot)
 social.bp.load(bot)
 
 
-# ---------- Глобальный обработчик (anti-ban fallback) ----------
 @bot.on.message()
 async def global_handler(message: Message):
     if message.from_id <= 0:
