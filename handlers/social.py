@@ -140,7 +140,7 @@ async def list_watchers(message: Message):
     if not rows:
         await message.answer("Следящих пока нет.")
         return
-    text = "👁️ **Следящие:**\n\n"
+    text = "👁️ СЛЕДЯЩИЕ:\n\n"
     current = None
     for uid, fname, fid in rows:
         if fid != current:
@@ -181,7 +181,7 @@ async def list_chat_targets(message: Message):
     if not rows:
         await message.answer("Нет зарегистрированных бесед.")
         return
-    text = "📨 **Доступные беседы:**\n\n" + "\n".join(f"• {n} (chat_id={c})" for n, c in rows)
+    text = "📨 ДОСТУПНЫЕ БЕСЕДЫ:\n\n" + "\n".join(f"• {n} (chat_id={c})" for n, c in rows)
     await message.answer(text)
 
 
