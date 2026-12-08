@@ -12,17 +12,17 @@ bp = Blueprint("social")
 
 async def _apply_punishment(message: Message, ptype: str, add: bool, cmd: str):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split(maxsplit=2)
     if len(parts) < 2:
-        await message.answer(f"Usage: {cmd} @user [reason]")
+        await message.answer(f"Использование: {cmd} @user [причина]")
         return
     target_id = await get_id_from_arg(message, parts[1])
     if not target_id:
-        await message.answer("User not found.")
+        await message.answer("Пользователь не найден.")
         return
-    reason = parts[2] if len(parts) > 2 else "Not specified"
+    reason = parts[2] if len(parts) > 2 else "Не указана"
 
     with get_db() as conn:
         leader = conn.execute(
@@ -30,7 +30,7 @@ async def _apply_punishment(message: Message, ptype: str, add: bool, cmd: str):
             (target_id,),
         ).fetchone()
         if not leader:
-            await message.answer("This user has no active leader position.")
+            await message.answer("У пользователя нет активной лидерки.")
             return
         leader_id = leader[0]
         if add:
@@ -46,7 +46,7 @@ async def _apply_punishment(message: Message, ptype: str, add: bool, cmd: str):
                 (leader_id, ptype),
             ).fetchone()
             if not row:
-                await message.answer("Nothing to remove.")
+                await message.answer("У лидера нет активных наказаний этого типа.")
                 return
             conn.execute("UPDATE punishments SET active=0 WHERE id=?", (row[0],))
         cnt = conn.execute(
@@ -55,10 +55,10 @@ async def _apply_punishment(message: Message, ptype: str, add: bool, cmd: str):
         ).fetchone()[0]
 
     name = await get_mention(message, target_id)
-    label = {"v": "reprimand", "p": "notice"}[ptype]
+    label = {"v": "выговор", "p": "предупреждение"}[ptype]
     sign = "+" if add else "−"
     await message.answer(
-        f"{name}: {sign}1 {label}. Active: {cnt}.\n📝 {reason}"
+        f"{name}: {sign}1 {label}. Всего активных: {cnt}.\n📝 Причина: {reason}"
     )
 
 
@@ -85,16 +85,16 @@ async def rem_p(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher add"))
 async def add_watcher(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
     if len(parts) < 4:
-        await message.answer("Usage: /watcher add @user [faction]")
+        await message.answer("Использование: /watcher add @user [фракция]")
         return
     target_id = await get_id_from_arg(message, parts[2])
     faction = resolve_faction(parts[3])
     if not target_id or not faction:
-        await message.answer("User or faction not found.")
+        await message.answer("Пользователь или фракция не найдены.")
         return
     try:
         with get_db() as conn:
@@ -104,30 +104,30 @@ async def add_watcher(message: Message):
                 (target_id, faction["id"], message.from_id, datetime.datetime.now().isoformat()),
             )
         name = await get_mention(message, target_id)
-        await message.answer(f"✅ {name} is now watcher of «{faction['name']}».")
+        await message.answer(f"✅ {name} теперь следящий за фракцией «{faction['name']}».")
     except Exception:
-        await message.answer("Already a watcher of this faction.")
+        await message.answer("Этот пользователь уже является следящим за данной фракцией.")
 
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher remove"))
 async def rem_watcher(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
     if len(parts) < 4:
-        await message.answer("Usage: /watcher remove @user [faction]")
+        await message.answer("Использование: /watcher remove @user [фракция]")
         return
     target_id = await get_id_from_arg(message, parts[2])
     faction = resolve_faction(parts[3])
     if not target_id or not faction:
-        await message.answer("Not found.")
+        await message.answer("Пользователь или фракция не найдены.")
         return
     with get_db() as conn:
         conn.execute("DELETE FROM watchers WHERE user_id=? AND faction_id=?",
                      (target_id, faction["id"]))
     name = await get_mention(message, target_id)
-    await message.answer(f"✅ {name} is no longer watcher of «{faction['name']}».")
+    await message.answer(f"✅ {name} больше не является следящим за фракцией «{faction['name']}».")
 
 
 @bp.on.message(text="/watchers")
@@ -138,9 +138,9 @@ async def list_watchers(message: Message):
             "JOIN factions f ON f.id = w.faction_id ORDER BY f.id, w.user_id"
         ).fetchall()
     if not rows:
-        await message.answer("No watchers.")
+        await message.answer("Следящих пока нет.")
         return
-    text = "👁️ Watchers:\n\n"
+    text = "👁️ **Следящие:**\n\n"
     current = None
     for uid, fname, fid in rows:
         if fid != current:
@@ -153,14 +153,14 @@ async def list_watchers(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf add"))
 async def add_chat_target(message: Message):
     if not message.chat_id:
-        await message.answer("Run this command inside a chat.")
+        await message.answer("Эту команду нужно писать прямо в той беседе, которую хотите добавить.")
         return
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split(maxsplit=2)
     if len(parts) < 3:
-        await message.answer("Usage: /conf add [name]")
+        await message.answer("Использование: /conf add [имя]. Пример: /conf add Main")
         return
     name = parts[2].strip()
     try:
@@ -169,9 +169,9 @@ async def add_chat_target(message: Message):
                 "INSERT INTO chat_targets (name, chat_id) VALUES (?,?)",
                 (name, message.chat_id),
             )
-        await message.answer(f"✅ Chat «{name}» registered (chat_id={message.chat_id}).")
+        await message.answer(f"✅ Беседа «{name}» зарегистрирована (chat_id={message.chat_id}).")
     except Exception as e:
-        await message.answer(f"Error: {e}")
+        await message.answer(f"Ошибка (возможно, беседа с таким именем уже есть): {e}")
 
 
 @bp.on.message(text="/conf list")
@@ -179,36 +179,36 @@ async def list_chat_targets(message: Message):
     with get_db() as conn:
         rows = conn.execute("SELECT name, chat_id FROM chat_targets ORDER BY name").fetchall()
     if not rows:
-        await message.answer("No chats registered.")
+        await message.answer("Нет зарегистрированных бесед.")
         return
-    text = "📨 Available chats:\n\n" + "\n".join(f"• {n} (chat_id={c})" for n, c in rows)
+    text = "📨 **Доступные беседы:**\n\n" + "\n".join(f"• {n} (chat_id={c})" for n, c in rows)
     await message.answer(text)
 
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/invite"))
 async def invite_user(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
-        await message.answer("No permission.")
+        await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
     if len(parts) < 3:
-        await message.answer("Usage: /invite @user [conf_name]")
+        await message.answer("Использование: /invite @user [имя_беседы]. Пример: /invite @user Main")
         return
     target_id = await get_id_from_arg(message, parts[1])
     chat_name = " ".join(parts[2:])
     if not target_id:
-        await message.answer("User not found.")
+        await message.answer("Пользователь не найден.")
         return
     with get_db() as conn:
         row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?",
                            (chat_name,)).fetchone()
     if not row:
-        await message.answer(f"Chat «{chat_name}» not found.")
+        await message.answer(f"Беседа с названием «{chat_name}» не найдена в базе.")
         return
     chat_id = row[0]
     try:
         await message.ctx_api.messages.add_chat_user(chat_id=chat_id, user_id=target_id)
         name = await get_mention(message, target_id)
-        await message.answer(f"✅ {name} added to «{chat_name}».")
+        await message.answer(f"✅ {name} успешно добавлен в беседу «{chat_name}».")
     except Exception as e:
-        await message.answer(f"Error (is bot admin in that chat?): {e}")
+        await message.answer(f"Ошибка (бот админ в той беседе?): {e}")
