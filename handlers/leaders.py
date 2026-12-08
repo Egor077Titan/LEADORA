@@ -74,6 +74,36 @@ async def list_factions(message: Message):
     await message.answer(text)
 
 
+@bp.on.message(text=["/leaders", "/leaders_list"])
+async def list_leaders(message: Message):
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT l.user_id, l.rank, f.name, s.name "
+            "FROM leaders l "
+            "JOIN factions f ON f.id=l.faction_id "
+            "JOIN servers s ON s.id=f.server_id "
+            "WHERE l.is_active=1 ORDER BY f.id, l.rank"
+        ).fetchall()
+        
+    if not rows:
+        await message.answer("Список лидеров пуст.")
+        return
+        
+    text = "🅰️ СПИСОК АКТИВНЫХ ЛИДЕРОВ:\n\n"
+    current_faction = None
+    
+    for user_id, rank, f_name, s_name in rows:
+        if current_faction != f_name:
+            text += f"\n🔹 {f_name} ({s_name}):\n"
+            current_faction = f_name
+            
+        mention = await get_mention(message, user_id, message.chat_id)
+        role_text = "Лидер" if rank == "leader" else "Зам"
+        text += f"  • {role_text}: {mention}\n"
+        
+    await message.answer(text)
+
+
 def _norm_rank(raw: str) -> str:
     raw = raw.lower()
     if raw in ("лидер", "leader", "lead"):
