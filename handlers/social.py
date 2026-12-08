@@ -130,7 +130,7 @@ async def rem_watcher(message: Message):
     await message.answer(f"✅ {name} больше не является следящим за фракцией «{faction['name']}».")
 
 
-@bp.on.message(text="/watchers")
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watchers"))
 async def list_watchers(message: Message):
     with get_db() as conn:
         rows = conn.execute(
@@ -174,7 +174,7 @@ async def add_chat_target(message: Message):
         await message.answer(f"Ошибка (возможно, беседа с таким именем уже есть): {e}")
 
 
-@bp.on.message(text="/conf_list")
+@bp.on.message(func=lambda m: m.text and m.text.lower() == "/conf_list")
 async def list_chat_targets(message: Message):
     with get_db() as conn:
         rows = conn.execute("SELECT name, chat_id FROM chat_targets ORDER BY name").fetchall()
