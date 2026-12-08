@@ -3,7 +3,13 @@ import os
 TOKEN = os.environ.get("VK_TOKEN", "")
 GROUP_ID = int(os.environ.get("VK_GROUP_ID", "0"))
 OWNER_ID = int(os.environ.get("OWNER_ID", "0"))
-DB_PATH = os.environ.get("DB_PATH", "bot_database.db")
 
-# Токен для сайта (защита POST-запросов)
-WEB_ADMIN_TOKEN = os.environ.get("WEB_ADMIN_TOKEN", "changeme")
+# Bothost хранит постоянные данные в /app/data (переменная DATA_DIR).
+# Локально файл ляжет рядом с кодом.
+_data_dir = os.environ.get("DATA_DIR", "")
+if _data_dir and os.path.isdir(_data_dir):
+    _default_db = os.path.join(_data_dir, "bot_database.db")
+else:
+    _default_db = "bot_database.db"
+
+DB_PATH = os.environ.get("DB_PATH", _default_db)
