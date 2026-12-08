@@ -87,15 +87,33 @@ async def add_watcher(message: Message):
     if message.from_id != OWNER_ID and not await has_role(message, 2):
         await message.answer("У вас нет прав.")
         return
+        
     parts = message.text.split()
-    if len(parts) < 3:
-        await message.answer("Использование: /watcher_add @user [фракция]")
+    args = parts[1:]
+
+    if message.reply_message:
+        target_id = message.reply_message.from_id
+    else:
+        if not args:
+            await message.answer("❌ ОШИБКА (Версия 2.0): Ответьте на сообщение или укажите @user.\nПример: /watcher_add @user Мэрия")
+            return
+        target_id = await get_id_from_arg(message, args[0])
+        args = args[1:]
+
+    if not target_id:
+        await message.answer("Пользователь не найден.")
         return
-    target_id = await get_id_from_arg(message, parts[1])
-    faction = resolve_faction(parts[2])
-    if not target_id or not faction:
-        await message.answer("Пользователь или фракция не найдены.")
+
+    if not args:
+        await message.answer("❌ ОШИБКА (Версия 2.0): Укажите название фракции. Пример: /watcher_add Мэрия")
         return
+
+    faction_name = " ".join(args)
+    faction = resolve_faction(faction_name)
+    if not faction:
+        await message.answer(f"Фракция «{faction_name}» не найдена. Проверьте /faction_list")
+        return
+        
     try:
         with get_db() as conn:
             conn.execute(
@@ -115,14 +133,31 @@ async def rem_watcher(message: Message):
         await message.answer("У вас нет прав.")
         return
     parts = message.text.split()
-    if len(parts) < 3:
-        await message.answer("Использование: /watcher_remove @user [фракция]")
+    args = parts[1:]
+
+    if message.reply_message:
+        target_id = message.reply_message.from_id
+    else:
+        if not args:
+            await message.answer("❌ ОШИБКА (Версия 2.0): Ответьте на сообщение или укажите @user.\nПример: /watcher_remove @user Мэрия")
+            return
+        target_id = await get_id_from_arg(message, args[0])
+        args = args[1:]
+
+    if not target_id:
+        await message.answer("Пользователь не найден.")
         return
-    target_id = await get_id_from_arg(message, parts[1])
-    faction = resolve_faction(parts[2])
-    if not target_id or not faction:
-        await message.answer("Пользователь или фракция не найдены.")
+
+    if not args:
+        await message.answer("❌ ОШИБКА (Версия 2.0): Укажите название фракции. Пример: /watcher_remove Мэрия")
         return
+
+    faction_name = " ".join(args)
+    faction = resolve_faction(faction_name)
+    if not faction:
+        await message.answer(f"Фракция «{faction_name}» не найдена.")
+        return
+        
     with get_db() as conn:
         conn.execute("DELETE FROM watchers WHERE user_id=? AND faction_id=?",
                      (target_id, faction["id"]))
