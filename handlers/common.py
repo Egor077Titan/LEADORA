@@ -1,8 +1,7 @@
 import datetime
-import sqlite3
 from vkbottle.bot import Blueprint, Message
 
-from config import DB_PATH, OWNER_ID
+from config import OWNER_ID
 from db import get_db
 
 bp = Blueprint("common")
@@ -111,7 +110,6 @@ async def check_ban(user_id: int, chat_id: int) -> bool:
 
 
 def resolve_faction(name_or_id: str):
-    """Возвращает (faction_id, faction_name, server_name) по ID или имени."""
     with get_db() as conn:
         if name_or_id.isdigit():
             row = conn.execute(
@@ -130,42 +128,40 @@ def resolve_faction(name_or_id: str):
         return {"id": row[0], "name": row[1], "server": row[2], "max_days": row[3]}
 
 
-# -------- Базовые команды --------
-
 @bp.on.message(text="/start")
 async def start_handler(message: Message):
-    await message.answer("Привет! Я бот-менеджер фракций. /help — команды.")
+    await message.answer("Hi! I am the faction manager bot. Type /help for commands.")
 
 
 @bp.on.message(text="/help")
 async def help_handler(message: Message):
     text = (
-        "🛡️ Модерация:\n"
+        "🛡️ Moderation:\n"
         "/ban /unban /banlist /kick /warn /unwarn /mute /unmute\n"
         "/del /clear /info\n\n"
-        "🏷️ Ники: /snick /rnick /getnick /nlist\n\n"
-        "🌍 Серверы и фракции:\n"
-        "/сервер добавить [имя]\n"
-        "/фракция добавить [server_id] [имя] [max_days]\n"
-        "/фракция список\n\n"
-        "🅰️ Лидеры:\n"
-        "/назначить @user [фракция] [лидер|зам] [тип]\n"
-        "/снять @user [причина]\n"
-        "/карточка [@user]\n"
-        "/неактив @user [да|нет]\n"
-        "/репа @user [+N|-N]\n\n"
-        "‼️ Наказания лидерам:\n"
-        "/выговор @user [причина]\n"
-        "/пред @user [причина]\n"
-        "/снятьвыговор @user\n"
-        "/снятьпред @user\n\n"
-        "👁️ Следящие:\n"
-        "/следящий добавить @user [фракция]\n"
-        "/следящий снять @user [фракция]\n"
-        "/следящие\n\n"
-        "📨 Инвайты в беседы:\n"
-        "/конфа добавить [имя]   (в самой беседе)\n"
-        "/конфа список\n"
-        "/инвайт @user [имя конфы]"
+        "🏷️ Nicks: /snick /rnick /getnick /nlist\n\n"
+        "🌍 Servers & factions:\n"
+        "/server add [name]\n"
+        "/faction add [server_id] [name] [max_days]\n"
+        "/faction list\n\n"
+        "🅰️ Leaders:\n"
+        "/appoint @user [faction] [leader|deputy] [type]\n"
+        "/dismiss @user [reason]\n"
+        "/card [@user]\n"
+        "/inactive @user [yes|no]\n"
+        "/rep @user [+N|-N]\n\n"
+        "‼️ Leader punishments:\n"
+        "/reprimand @user [reason]   (выговор)\n"
+        "/notice @user [reason]      (пред)\n"
+        "/unreprimand @user\n"
+        "/unnotice @user\n\n"
+        "👁️ Watchers:\n"
+        "/watcher add @user [faction]\n"
+        "/watcher remove @user [faction]\n"
+        "/watchers\n\n"
+        "📨 Chat invites:\n"
+        "/conf add [name]   (run inside target chat)\n"
+        "/conf list\n"
+        "/invite @user [conf_name]"
     )
     await message.answer(text)
