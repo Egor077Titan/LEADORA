@@ -9,8 +9,6 @@ from db import init_db
 from handlers import common, moderation, leaders, social
 from handlers.common import check_ban
 
-
-# ---------- Healthcheck для Bothost ----------
 class HealthCheckHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -21,26 +19,20 @@ class HealthCheckHandler(BaseHTTPRequestHandler):
     def log_message(self, *args, **kwargs):
         pass
 
-
 def run_health_server():
     port = int(os.environ.get("PORT", 10000))
     HTTPServer(("0.0.0.0", port), HealthCheckHandler).serve_forever()
 
-
 threading.Thread(target=run_health_server, daemon=True).start()
 
-
-# ---------- Init ----------
 print(f"📁 DB path: {DB_PATH}")
 init_db()
 bot = Bot(token=TOKEN)
 
-# ПОДКЛЮЧАЕМ ВСЕ ФАЙЛЫ С КОМАНДАМИ
 common.bp.load(bot)
 moderation.bp.load(bot)
 leaders.bp.load(bot)
 social.bp.load(bot)
-
 
 @bot.on.message()
 async def global_handler(message: Message):
@@ -62,7 +54,6 @@ async def global_handler(message: Message):
                 )
             except Exception:
                 pass
-
 
 if __name__ == "__main__":
     print("🤖 Бот запускается...")
