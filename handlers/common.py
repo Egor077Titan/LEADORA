@@ -32,10 +32,7 @@ async def get_mention(message: Message, user_id: int, chat_id: int = None) -> st
     if chat_id:
         try:
             with get_db() as conn:
-                row = conn.execute(
-                    "SELECT nickname FROM nicks WHERE user_id=? AND chat_id=?",
-                    (user_id, chat_id),
-                ).fetchone()
+                row = conn.execute("SELECT nickname FROM nicks WHERE user_id=? AND chat_id=?", (user_id, chat_id)).fetchone()
                 if row:
                     return f"[id{user_id}|{row[0]}]"
         except Exception:
@@ -61,21 +58,33 @@ async def get_id_from_arg(message: Message, arg: str) -> int:
         pass
     return 0
 
-async def has_role(message: Message, required_level: int) -> bool:
+# ОБНОВЛЕНО: Теперь проверяем, является ли человек следящим (watchers)
+async def has_role(message: Message, required_level: int, allow_watcher: bool = True) -> bool:
     if not message.from_id:
         return False
     if message.from_id == OWNER_ID:
         return True
+
+    # Если следящим можно (allow_watcher=True), даем им права
+    if allow_watcher:
+        try:
+            with get_db() as conn:
+                w = conn.execute("SELECT 1 FROM watchers WHERE user_id=?", (message.from_id,)).fetchone()
+                if w:
+                    return True
+        except Exception:
+            pass
+
+    # Проверка выданных ролей в беседе (/setrole)
     try:
         with get_db() as conn:
-            row = conn.execute(
-                "SELECT role FROM roles WHERE user_id=? AND chat_id=?",
-                (message.from_id, message.chat_id),
-            ).fetchone()
+            row = conn.execute("SELECT role FROM roles WHERE user_id=? AND chat_id=?", (message.from_id, message.chat_id)).fetchone()
             if row and row[0] >= required_level:
                 return True
     except Exception:
         pass
+
+    # Проверка, является ли человек админом беседы ВК
     try:
         members = await message.ctx_api.messages.get_conversation_members(peer_id=message.peer_id)
         for m in members.items:
@@ -88,10 +97,7 @@ async def has_role(message: Message, required_level: int) -> bool:
 async def check_ban(user_id: int, chat_id: int) -> bool:
     try:
         with get_db() as conn:
-            row = conn.execute(
-                "SELECT reason, end_time FROM bans WHERE user_id=? AND chat_id=?",
-                (user_id, chat_id),
-            ).fetchone()
+            row = conn.execute("SELECT reason, end_time FROM bans WHERE user_id=? AND chat_id=?", (user_id, chat_id)).fetchone()
             if not row:
                 return False
             reason, end_time = row
@@ -106,17 +112,9 @@ async def check_ban(user_id: int, chat_id: int) -> bool:
 def resolve_faction(name_or_id: str):
     with get_db() as conn:
         if name_or_id.isdigit():
-            row = conn.execute(
-                "SELECT f.id, f.name, s.name, f.max_days "
-                "FROM factions f JOIN servers s ON s.id=f.server_id WHERE f.id=?",
-                (int(name_or_id),),
-            ).fetchone()
+            row = conn.execute("SELECT f.id, f.name, s.name, f.max_days FROM factions f JOIN servers s ON s.id=f.server_id WHERE f.id=?", (int(name_or_id),)).fetchone()
         else:
-            row = conn.execute(
-                "SELECT f.id, f.name, s.name, f.max_days "
-                "FROM factions f JOIN servers s ON s.id=f.server_id WHERE f.name=?",
-                (name_or_id,),
-            ).fetchone()
+            row = conn.execute("SELECT f.id, f.name, s.name, f.max_days FROM factions f JOIN servers s ON s.id=f.server_id WHERE f.name=?", (name_or_id,)).fetchone()
         if not row:
             return None
         return {"id": row[0], "name": row[1], "server": row[2], "max_days": row[3]}
@@ -128,7 +126,7 @@ async def start_handler(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/help"))
 async def help_handler(message: Message):
     text = (
-        "🛡️ МОДЕРАЦИЯ (команды на англ.):\n"
+        "🛡️ МОДЕРАЦИЯ:\n"
         "/ban @user [мин] [причина]\n"
         "/unban @user\n"
         "/banlist\n"
@@ -151,7 +149,8 @@ async def help_handler(message: Message):
         "/server_add [имя]\n"
         "/faction_add [id_сервера] [имя] [макс_дней]\n"
         "/faction_list - Список всех фракций\n"
-        "/leaders - Список всех лидеров\n\n"
+        "/leaders - Список всех лидеров\n"
+        "/zams - Список всех замов\n\n"
         "🅰️ УПРАВЛЕНИЕ ЛИДЕРАМИ:\n"
         "/appoint @user [фракция] [лидер|зам] [тип]\n"
         "/dismiss @user [причина]\n"
@@ -167,7 +166,7 @@ async def help_handler(message: Message):
         "/watcher_add @user [фракция]\n"
         "/watcher_remove @user [фракция]\n"
         "/watchers - Список всех следящих\n\n"
-        "📨 БЕСЕДЫ И ИНВАЙТЫ:\n"
+        "📨 БЕСЕДЫ И ИНВАЙТЫ (для админов):\n"
         "/conf_add [имя] (в беседе)\n"
         "/conf_list\n"
         "/invite @user [имя_беседы]"
