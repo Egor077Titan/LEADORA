@@ -47,10 +47,7 @@ async def ban_handler(message: Message):
     if duration > 0:
         end_time = (datetime.datetime.now() + datetime.timedelta(minutes=duration)).isoformat()
     with get_db() as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO bans (user_id, chat_id, reason, end_time) VALUES (?,?,?,?)",
-            (target_id, chat_id, reason, end_time),
-        )
+        conn.execute("INSERT OR REPLACE INTO bans (user_id, chat_id, reason, end_time) VALUES (?,?,?,?)", (target_id, chat_id, reason, end_time))
     try:
         await message.ctx_api.messages.remove_chat_user(chat_id=chat_id, member_id=target_id)
         ban_type = f"на {duration} мин." if duration > 0 else "навсегда"
@@ -259,8 +256,12 @@ async def clear_handler(message: Message):
     except Exception as e:
         await message.answer(f"Не удалось очистить (некоторые сообщения старше 24ч). Ошибка: {e}")
 
+# ВОТ ЗДЕСЬ СЛЕДЯЩИЕ НЕ ИМЕЮТ ДОСТУПА (allow_watcher=False)
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/info")
 async def info_handler(message: Message):
+    if not await has_role(message, 1, allow_watcher=False):
+        await message.answer("У вас нет прав на просмотр инфо.")
+        return
     if not message.reply_message:
         await message.answer("Ответьте на сообщение того, о ком хотите узнать.")
         return
