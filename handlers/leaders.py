@@ -79,6 +79,29 @@ async def list_leaders(message: Message):
         text += f"  • {role_text}: {mention}\n"
     await message.answer(text)
 
+# НОВАЯ КОМАНДА /zams
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/zams"))
+async def list_zams(message: Message):
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT l.user_id, f.name, s.name FROM leaders l "
+            "JOIN factions f ON f.id=l.faction_id "
+            "JOIN servers s ON s.id=f.server_id "
+            "WHERE l.is_active=1 AND l.rank='deputy' ORDER BY f.id"
+        ).fetchall()
+    if not rows:
+        await message.answer("Список замов пуст.")
+        return
+    text = "🎖️ СПИСОК АКТИВНЫХ ЗАМОВ:\n\n"
+    current_faction = None
+    for user_id, f_name, s_name in rows:
+        if current_faction != f_name:
+            text += f"\n🔹 {f_name} ({s_name}):\n"
+            current_faction = f_name
+        mention = await get_mention(message, user_id, message.chat_id)
+        text += f"  • {mention}\n"
+    await message.answer(text)
+
 def _norm_rank(raw: str) -> str:
     raw = raw.lower()
     if raw in ("лидер", "leader", "lead"): return "leader"
