@@ -158,6 +158,9 @@ async def add_chat_target(message: Message):
 
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/conf_list")
 async def list_chat_targets(message: Message):
+    if message.from_id != OWNER_ID and not await has_role(message, 2):
+        await message.answer("У вас нет прав.")
+        return
     with get_db() as conn:
         rows = conn.execute("SELECT name, chat_id FROM chat_targets ORDER BY name").fetchall()
     if not rows:
