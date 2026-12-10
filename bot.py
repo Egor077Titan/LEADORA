@@ -4,46 +4,36 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from vkbottle.bot import Bot, Message
 
-from config import DB_PATH, TOKEN
-from db import get_db, init_db
-from handlers import common, groups, leaders, moderation, social
-from handlers.common import check_ban, get_owner_id
-
+from config import TOKEN, DB_PATH
+from db import init_db
+from handlers import common, moderation, leaders, social
+from handlers.common import check_ban
 
 class HealthCheckHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
-        self.send_header("Content-type", "text/plain; charset=utf-8")
+        self.send_header("Content-type", "text/plain")
         self.end_headers()
         self.wfile.write(b"Bot is running")
 
     def log_message(self, *args, **kwargs):
         pass
 
-
 def run_health_server():
     port = int(os.environ.get("PORT", 10000))
     HTTPServer(("0.0.0.0", port), HealthCheckHandler).serve_forever()
 
-
 threading.Thread(target=run_health_server, daemon=True).start()
 
-print(f"DB path: {DB_PATH}")
+print(f"📁 DB path: {DB_PATH}")
 init_db()
-
-with get_db() as _conn:
-    _groups = _conn.execute("SELECT COUNT(*) FROM chat_groups").fetchone()[0]
-print(f"Owner ID: {get_owner_id() or 'не задан (/claim)'}")
-print(f"Главных групп: {_groups}")
-
 bot = Bot(token=TOKEN)
 
+# Подключение всех команд
 common.bp.load(bot)
 moderation.bp.load(bot)
-groups.bp.load(bot)
 leaders.bp.load(bot)
 social.bp.load(bot)
-
 
 @bot.on.message()
 async def global_handler(message: Message):
@@ -66,7 +56,6 @@ async def global_handler(message: Message):
             except Exception:
                 pass
 
-
 if __name__ == "__main__":
-    print("Бот запускается...")
+    print("🤖 Бот запускается...")
     bot.run_forever()
