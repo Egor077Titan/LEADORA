@@ -7,11 +7,13 @@ from handlers.common import get_id_from_arg, get_mention, has_role, resolve_fact
 bp = Blueprint("social")
 
 async def _apply_punishment(message: Message, ptype: str, add: bool, cmd: str):
-    if message.from_id != OWNER_ID and not await has_role(message, 2): return
+    if message.from_id != OWNER_ID and not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split(maxsplit=2)
+    
     target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, parts[1]) if len(parts) > 1 else 0)
-    if not target_id: return
-    reason = parts[-1] if len(parts) > 1 else "Не указана"
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
+    reason = parts[-1] if not message.reply_message and len(parts) > 2 else parts[2] if len(parts) > 2 else "Не указана"
+    
     with get_db() as conn:
         leader = conn.execute("SELECT id FROM leaders WHERE user_id=? AND is_active=1 LIMIT 1", (target_id,)).fetchone()
         if not leader: return await message.answer("Нет лидерки.")
@@ -36,11 +38,13 @@ async def rem_p(message: Message): await _apply_punishment(message, "p", False, 
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher_add"))
 async def add_watcher(message: Message):
-    if not await has_role(message, 2): return
+    if not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split()
     args = parts[1:]
+    
     target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
-    if not target_id: return await message.answer("Не найден.")
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
+    
     f_name = " ".join(args if message.reply_message else args[1:])
     faction = resolve_faction(f_name)
     if not faction: return await message.answer("Фракция не найдена.")
@@ -51,11 +55,11 @@ async def add_watcher(message: Message):
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher_remove"))
 async def rem_watcher(message: Message):
-    if not await has_role(message, 2): return
+    if not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split()
     args = parts[1:]
     target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
-    if not target_id: return
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ.")
     faction = resolve_faction(" ".join(args if message.reply_message else args[1:]))
     if not faction: return
     with get_db() as conn: conn.execute("DELETE FROM watchers WHERE user_id=? AND faction_id=?", (target_id, faction["id"]))
@@ -86,13 +90,13 @@ async def add_chat_target(message: Message):
 async def link_chat(message: Message):
     if not message.chat_id or not await has_role(message, 2, allow_watcher=False): return
     parts = message.text.split(maxsplit=1)
-    if len(parts) < 2: return await message.answer("Использование: /conf_link [имя_главной_беседы]")
+    if len(parts) < 2: return await message.answer("Использование: /conf_link [имя_главной]")
     with get_db() as conn:
         row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (parts[1].strip(),)).fetchone()
         if not row: return await message.answer("Главная беседа не найдена.")
         if row[0] == message.chat_id: return await message.answer("Нельзя привязать к самой себе.")
         conn.execute("INSERT OR REPLACE INTO chat_links (main_chat_id, linked_chat_id) VALUES (?,?)", (row[0], message.chat_id))
-    await message.answer(f"✅ Теперь эта беседа привязана к главной «{parts[1].strip()}». Настройки будут общими!")
+    await message.answer(f"✅ Теперь эта беседа привязана к главной «{parts[1].strip()}».")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/conf_list")
 async def list_chat_targets(message: Message):
@@ -101,35 +105,26 @@ async def list_chat_targets(message: Message):
     if not rows: return await message.answer("Пусто.")
     await message.answer("📨 БЕСЕДЫ:\n\n" + "\n".join(f"• {n} (chat_id={c})" for n, c in rows))
 
-# ИСПРАВЛЕННЫЙ ИНВАЙТ (Работает с reply и сразу в несколько бесед)
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/invite"))
 async def invite_user(message: Message):
-    if not await has_role(message, 2): return
+    if not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split()
     args = parts[1:]
-
-    if message.reply_message:
-        target_id = message.reply_message.from_id
-    else:
-        if not args: return await message.answer("Ответьте на сообщение или укажите @user.")
-        target_id = await get_id_from_arg(message, args[0])
-        args = args[1:]
-
-    if not target_id: return await message.answer("Пользователь не найден.")
+    
+    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
+    if not message.reply_message: args = args[1:]
+    
     if not args: return await message.answer("Укажите название бесед через пробел. Пример: /invite Main Chat2")
-
+    
     success, errors = [], []
     for chat_name in args:
-        with get_db() as conn:
-            row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (chat_name,)).fetchone()
-        if not row:
-            errors.append(f"«{chat_name}» не найдена")
-            continue
+        with get_db() as conn: row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (chat_name,)).fetchone()
+        if not row: errors.append(f"«{chat_name}» не найдена"); continue
         try:
             await message.ctx_api.messages.add_chat_user(chat_id=row[0], user_id=target_id)
             success.append(chat_name)
-        except Exception as e:
-            errors.append(f"Ошибка в «{chat_name}»: {e}")
+        except Exception as e: errors.append(f"Ошибка в «{chat_name}»: {e}")
 
     resp = []
     if success: resp.append(f"✅ Добавлен в: {', '.join(success)}")
