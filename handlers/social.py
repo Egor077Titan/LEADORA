@@ -120,13 +120,34 @@ async def invite_user(message: Message):
     success, errors = [], []
     for chat_name in args:
         with get_db() as conn: row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (chat_name,)).fetchone()
-        if not row: errors.append(f"«{chat_name}» не найдена"); continue
+        if not row: 
+            errors.append(f"❌ «{chat_name}» не найдена в базе")
+            continue
+            
+        chat_id = row[0]
+        peer_id = 2000000000 + chat_id
+        
         try:
-            await message.ctx_api.messages.add_chat_user(chat_id=row[0], user_id=target_id)
-            success.append(chat_name)
-        except Exception as e: errors.append(f"Ошибка в «{chat_name}»: {e}")
-
+            # Генерируем ссылку-приглашение
+            res = await message.ctx_api.messages.get_invite_link(peer_id=peer_id)
+            invite_link = res.link
+            
+            # Пытаемся отправить ссылку в ЛС
+            try:
+                await message.ctx_api.messages.send(
+                    user_id=target_id, 
+                    message=f"Вас приглашают в беседу «{chat_name}».\n🔗 Ссылка для входа: {invite_link}", 
+                    random_id=0
+                )
+                success.append(f"✅ «{chat_name}»: Ссылка отправлена в ЛС.")
+            except Exception:
+                # Если ЛС закрыты, кидаем ссылку в чат
+                success.append(f"✅ «{chat_name}»: {invite_link}")
+                
+        except Exception as e:
+            errors.append(f"❌ Ошибка в «{chat_name}»: {e}")
+            
     resp = []
-    if success: resp.append(f"✅ Добавлен в: {', '.join(success)}")
-    if errors: resp.append(f"❌ Ошибки: {', '.join(errors)}")
-    await message.answer("\n".join(resp))
+    if success: resp.append("\n".join(success))
+    if errors: resp.append("\n".join(errors))
+    await message.answer("\n\n".join(resp))
