@@ -12,27 +12,18 @@ async def chat_invite_handler(message: Message):
         try:
             await message.ctx_api.messages.remove_chat_user(chat_id=message.chat_id, member_id=user_id)
             await message.answer(f"Забаненный [id{user_id}|id{user_id}] был выкинут.")
-        except Exception:
-            pass
+        except Exception: pass
 
 @bp.on.message(func=lambda m: m.text and m.text.startswith("/ban"))
 async def ban_handler(message: Message):
-    if not await has_role(message, 2):
-        await message.answer("У вас нет прав.")
-        return
+    if not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split()
     args = parts[1:]
-    if message.reply_message:
-        target_id = message.reply_message.from_id
-    else:
-        if not args:
-            await message.answer("Ответьте на сообщение или укажите @username.")
-            return
-        target_id = await get_id_from_arg(message, args[0])
-        args = args[1:]
-        if not target_id:
-            await message.answer("Пользователь не найден.")
-            return
+    
+    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
+    if not target_id: return await message.answer("❌ Пользователь не найден.\nНажмите «Ответить» на его сообщение и повторите команду.")
+    if not message.reply_message: args = args[1:]
+    
     duration, reason = 0, "Не указана"
     if args:
         if args[0].isdigit():
@@ -40,11 +31,12 @@ async def ban_handler(message: Message):
             reason = " ".join(args[1:]) or reason
         else:
             reason = " ".join(args)
+
     eff_chat_id = get_effective_chat_id(message.chat_id)
     name = await get_mention(message, target_id, message.chat_id)
     end_time = None
-    if duration > 0:
-        end_time = (datetime.datetime.now() + datetime.timedelta(minutes=duration)).isoformat()
+    if duration > 0: end_time = (datetime.datetime.now() + datetime.timedelta(minutes=duration)).isoformat()
+    
     with get_db() as conn:
         conn.execute("INSERT OR REPLACE INTO bans (user_id, chat_id, reason, end_time) VALUES (?,?,?,?)", (target_id, eff_chat_id, reason, end_time))
     try:
@@ -56,46 +48,32 @@ async def ban_handler(message: Message):
 
 @bp.on.message(func=lambda m: m.text and m.text.startswith("/unban"))
 async def unban_handler(message: Message):
-    if not await has_role(message, 2):
-        await message.answer("У вас нет прав.")
-        return
+    if not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split()
-    if message.reply_message:
-        target_id = message.reply_message.from_id
-    else:
-        if len(parts) < 2: return
-        target_id = await get_id_from_arg(message, parts[1])
-        if not target_id: return
+    args = parts[1:]
+    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
+    
     eff_chat_id = get_effective_chat_id(message.chat_id)
-    with get_db() as conn:
-        conn.execute("DELETE FROM bans WHERE user_id=? AND chat_id=?", (target_id, eff_chat_id))
+    with get_db() as conn: conn.execute("DELETE FROM bans WHERE user_id=? AND chat_id=?", (target_id, eff_chat_id))
     name = await get_mention(message, target_id, message.chat_id)
     await message.answer(f"✅ {name} разбанен.")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/banlist"))
 async def banlist_handler(message: Message):
-    if not await has_role(message, 1):
-        await message.answer("У вас нет прав.")
-        return
+    if not await has_role(message, 1): return await message.answer("У вас нет прав.")
     eff_chat_id = get_effective_chat_id(message.chat_id)
-    with get_db() as conn:
-        rows = conn.execute("SELECT user_id, reason, end_time FROM bans WHERE chat_id=?", (eff_chat_id,)).fetchall()
-    if not rows:
-        await message.answer("Нет забаненных.")
-        return
+    with get_db() as conn: rows = conn.execute("SELECT user_id, reason, end_time FROM bans WHERE chat_id=?", (eff_chat_id,)).fetchall()
+    if not rows: return await message.answer("Нет забаненных.")
     text = "⛔ ЗАБАНЕННЫЕ:\n\n"
     for u_id, reason, end_time in rows:
-        t = ""
-        if end_time:
-            dt = datetime.datetime.fromisoformat(end_time)
-            t = f" (до {dt.strftime('%H:%M %d.%m')})"
+        t = f" (до {datetime.datetime.fromisoformat(end_time).strftime('%H:%M %d.%m')})" if end_time else ""
         text += f"• [id{u_id}|id{u_id}] ({reason}){t}\n"
     await message.answer(text)
 
 @bp.on.message(func=lambda m: m.text and m.text.startswith("/warn"))
 async def warn_handler(message: Message):
-    if not await has_role(message, 1) or not message.reply_message:
-        return
+    if not await has_role(message, 1) or not message.reply_message: return
     reason = message.text[5:].strip() or "Не указана"
     target_id = message.reply_message.from_id
     eff_chat_id = get_effective_chat_id(message.chat_id)
@@ -108,8 +86,7 @@ async def warn_handler(message: Message):
             try:
                 await message.ctx_api.messages.remove_chat_user(chat_id=message.chat_id, member_id=target_id)
                 await message.answer(f"Участник {name} получил 3/3 ({reason}) и исключен.")
-            except Exception:
-                await message.answer(f"{name} получил 3/3, но не исключен.")
+            except Exception: await message.answer(f"{name} получил 3/3, но не исключен.")
         else:
             conn.execute("INSERT OR REPLACE INTO warns VALUES (?,?,?)", (target_id, eff_chat_id, warns))
             await message.answer(f"⚠️ {name} получил предупреждение ({warns}/3).\n📝 {reason}")
@@ -123,28 +100,22 @@ async def unwarn_handler(message: Message):
         row = conn.execute("SELECT count FROM warns WHERE user_id=? AND chat_id=?", (target_id, eff_chat_id)).fetchone()
         if not row or row[0] == 0: return
         new = row[0] - 1
-        if new == 0:
-            conn.execute("DELETE FROM warns WHERE user_id=? AND chat_id=?", (target_id, eff_chat_id))
-        else:
-            conn.execute("UPDATE warns SET count=? WHERE user_id=? AND chat_id=?", (new, target_id, eff_chat_id))
+        if new == 0: conn.execute("DELETE FROM warns WHERE user_id=? AND chat_id=?", (target_id, eff_chat_id))
+        else: conn.execute("UPDATE warns SET count=? WHERE user_id=? AND chat_id=?", (new, target_id, eff_chat_id))
     name = await get_mention(message, target_id, message.chat_id)
     await message.answer(f"✅ С {name} снято 1 предупреждение. Осталось: {new}/3")
 
 @bp.on.message(func=lambda m: m.text and m.text.startswith("/mute"))
 async def mute_handler(message: Message):
-    if not await has_role(message, 1): return
+    if not await has_role(message, 1): return await message.answer("У вас нет прав.")
     parts = message.text.split()
     args = parts[1:]
-    if message.reply_message:
-        target_id = message.reply_message.from_id
-    else:
-        if not args: return
-        target_id = await get_id_from_arg(message, args[0])
-        args = args[1:]
-        if not target_id: return
-    if not args or not args[0].isdigit():
-        await message.answer("Использование: /mute [мин] [причина]")
-        return
+    
+    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
+    if not message.reply_message: args = args[1:]
+    
+    if not args or not args[0].isdigit(): return await message.answer("Использование: /mute [мин] [причина]")
     minutes = int(args[0])
     reason = " ".join(args[1:]) or "Не указана"
     name = await get_mention(message, target_id, message.chat_id)
@@ -165,16 +136,14 @@ async def unmute_handler(message: Message):
 
 @bp.on.message(func=lambda m: m.text and m.text.startswith("/kick"))
 async def kick_handler(message: Message):
-    if not await has_role(message, 2): return
+    if not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split()
     args = parts[1:]
-    if message.reply_message:
-        target_id = message.reply_message.from_id
-    else:
-        if not args: return
-        target_id = await get_id_from_arg(message, args[0])
-        args = args[1:]
-        if not target_id: return
+    
+    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
+    if not message.reply_message: args = args[1:]
+    
     reason = " ".join(args) or "Не указана"
     name = await get_mention(message, target_id, message.chat_id)
     try:
@@ -190,9 +159,9 @@ async def del_handler(message: Message):
 
 @bp.on.message(func=lambda m: m.text and m.text.startswith("/clear"))
 async def clear_handler(message: Message):
-    if not await has_role(message, 2): return
+    if not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split()
-    if len(parts) < 2 or not parts[1].isdigit(): return
+    if len(parts) < 2 or not parts[1].isdigit(): return await message.answer("Использование: /clear [кол-во]")
     count = min(int(parts[1]), 100)
     try:
         history = await message.ctx_api.messages.get_history(peer_id=message.peer_id, count=count)
@@ -221,16 +190,14 @@ async def snick_handler(message: Message):
     nick = message.text[6:].strip()
     if not nick: return
     eff_chat_id = get_effective_chat_id(message.chat_id)
-    with get_db() as conn:
-        conn.execute("INSERT OR REPLACE INTO nicks VALUES (?,?,?)", (message.reply_message.from_id, eff_chat_id, nick))
+    with get_db() as conn: conn.execute("INSERT OR REPLACE INTO nicks VALUES (?,?,?)", (message.reply_message.from_id, eff_chat_id, nick))
     await message.answer(f"✅ Ник изменен на: [id{message.reply_message.from_id}|{nick}]")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/rnick")
 async def rnick_handler(message: Message):
     if not await has_role(message, 2) or not message.reply_message: return
     eff_chat_id = get_effective_chat_id(message.chat_id)
-    with get_db() as conn:
-        conn.execute("DELETE FROM nicks WHERE user_id=? AND chat_id=?", (message.reply_message.from_id, eff_chat_id))
+    with get_db() as conn: conn.execute("DELETE FROM nicks WHERE user_id=? AND chat_id=?", (message.reply_message.from_id, eff_chat_id))
     real = await get_user_name(message, message.reply_message.from_id)
     await message.answer(f"✅ Ник удален. Теперь снова [id{message.reply_message.from_id}|{real}].")
 
@@ -238,34 +205,28 @@ async def rnick_handler(message: Message):
 async def getnick_handler(message: Message):
     if not message.reply_message: return
     eff_chat_id = get_effective_chat_id(message.chat_id)
-    with get_db() as conn:
-        row = conn.execute("SELECT nickname FROM nicks WHERE user_id=? AND chat_id=?", (message.reply_message.from_id, eff_chat_id)).fetchone()
+    with get_db() as conn: row = conn.execute("SELECT nickname FROM nicks WHERE user_id=? AND chat_id=?", (message.reply_message.from_id, eff_chat_id)).fetchone()
     if row: await message.answer(f"Ник: [id{message.reply_message.from_id}|{row[0]}]")
     else: await message.answer("У пользователя нет ника.")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/nlist")
 async def nlist_handler(message: Message):
     eff_chat_id = get_effective_chat_id(message.chat_id)
-    with get_db() as conn:
-        rows = conn.execute("SELECT user_id, nickname FROM nicks WHERE chat_id=?", (eff_chat_id,)).fetchall()
+    with get_db() as conn: rows = conn.execute("SELECT user_id, nickname FROM nicks WHERE chat_id=?", (eff_chat_id,)).fetchall()
     if not rows: return await message.answer("Ников нет.")
     await message.answer("🏷️ НИКИ:\n\n" + "\n".join(f"• [id{u}|{n}]" for u, n in rows))
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/setrole"))
 async def setrole_handler(message: Message):
-    if not await has_role(message, 2): return
+    if not await has_role(message, 2): return await message.answer("У вас нет прав.")
     parts = message.text.split()
     args = parts[1:]
-    target_id, level = 0, -1
-    if message.reply_message:
-        target_id = message.reply_message.from_id
-        if args and args[0].isdigit(): level = int(args[0])
-    elif len(args) >= 2:
-        target_id = await get_id_from_arg(message, args[0])
-        if args[1].isdigit(): level = int(args[1])
-    if not target_id or level not in (0, 1, 2):
-        await message.answer("Использование: /setrole @user [0/1/2] (в ответ)")
-        return
+    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
+    level = int(args[-1]) if args and args[-1].isdigit() else -1
+    
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
+    if level not in (0, 1, 2): return await message.answer("Укажите уровень: 0, 1 или 2.")
+    
     eff_chat_id = get_effective_chat_id(message.chat_id)
     with get_db() as conn:
         if level == 0: conn.execute("DELETE FROM roles WHERE user_id=? AND chat_id=?", (target_id, eff_chat_id))
@@ -276,8 +237,7 @@ async def setrole_handler(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/staff"))
 async def staff_handler(message: Message):
     eff_chat_id = get_effective_chat_id(message.chat_id)
-    with get_db() as conn:
-        rows = conn.execute("SELECT user_id, role FROM roles WHERE chat_id=? AND role > 0 ORDER BY role DESC", (eff_chat_id,)).fetchall()
+    with get_db() as conn: rows = conn.execute("SELECT user_id, role FROM roles WHERE chat_id=? AND role > 0 ORDER BY role DESC", (eff_chat_id,)).fetchall()
     from config import OWNER_ID
     text = "👑 СТАФФ:\n\n"
     if OWNER_ID: text += f"👑 Владелец: {await get_mention(message, OWNER_ID, message.chat_id)}\n\n"
