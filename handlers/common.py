@@ -18,8 +18,7 @@ def get_effective_chat_id(chat_id: int) -> int:
     return chat_id
 
 async def get_user_name(message: Message, user_id: int) -> str:
-    if user_id in USER_NAME_CACHE:
-        return USER_NAME_CACHE[user_id]
+    if user_id in USER_NAME_CACHE: return USER_NAME_CACHE[user_id]
     try:
         if user_id < 0:
             groups = await message.ctx_api.groups.get_by_id(group_ids=[abs(user_id)])
@@ -33,8 +32,7 @@ async def get_user_name(message: Message, user_id: int) -> str:
                 name = f"{users[0].first_name} {users[0].last_name}"
                 USER_NAME_CACHE[user_id] = name
                 return name
-    except Exception:
-        pass
+    except Exception: pass
     return f"id{user_id}"
 
 async def get_mention(message: Message, user_id: int, chat_id: int = None) -> str:
@@ -44,44 +42,31 @@ async def get_mention(message: Message, user_id: int, chat_id: int = None) -> st
             with get_db() as conn:
                 row = conn.execute("SELECT nickname FROM nicks WHERE user_id=? AND chat_id=?", (user_id, eff_chat_id)).fetchone()
                 if row: return f"[id{user_id}|{row[0]}]"
-        except Exception:
-            pass
+        except Exception: pass
     name = await get_user_name(message, user_id)
     return f"[id{user_id}|{name}]"
 
-# ЖЕЛЕЗОБЕТОННЫЙ ПОИСК ПОЛЬЗОВАТЕЛЯ
 async def get_id_from_arg(message: Message, arg: str) -> int:
-    # 1. Формат ВК: [id12345|Имя]
     match = re.search(r'\[id(\d+)\|', arg)
     if match: return int(match.group(1))
-    
     arg = arg.replace("@", "").strip()
-    
-    # 2. Просто цифры или id12345
     if arg.startswith("id") and arg[2:].isdigit(): return int(arg[2:])
     if arg.isdigit(): return int(arg)
-    
-    # 3. Ссылки vk.com/id12345
     if "vk.com/id" in arg:
         parts = arg.split("id")
         if parts[-1].isdigit(): return int(parts[-1])
     if "vk.com/" in arg:
         arg = arg.split("vk.com/")[-1].split("?")[0].strip("/")
-        
-    # 4. Короткое имя (если всё остальное не сработало)
     try:
         res = await message.ctx_api.utils.resolve_screen_name(screen_name=arg)
         if res and res.type == "user": return res.object_id
         elif res and res.type == "group": return -res.object_id
-    except Exception:
-        pass
-        
+    except Exception: pass
     return 0
 
 async def has_role(message: Message, required_level: int, allow_watcher: bool = True) -> bool:
     if not message.from_id: return False
     if message.from_id == OWNER_ID: return True
-
     eff_chat_id = get_effective_chat_id(message.chat_id)
 
     if allow_watcher:
@@ -134,52 +119,38 @@ async def start_handler(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/help"))
 async def help_handler(message: Message):
     text = (
-        "🛡️ МОДЕРАЦИЯ:\n"
-        "/ban @user [мин] [причина] - Забанить\n"
-        "/unban @user - Разбанить\n"
-        "/banlist - Список забаненных\n"
-        "/kick @user [причина] - Исключить\n"
-        "/warn [причина] - Выдать варн (в ответ)\n"
-        "/unwarn - Снять варн (в ответ)\n"
-        "/mute @user [мин] [причина] - Замутить\n"
-        "/unmute - Размутить (в ответ)\n"
-        "/del - Удалить сообщение (в ответ)\n"
-        "/clear [кол-во] - Очистить чат\n"
-        "/info - Инфо о юзере (в ответ)\n"
-        "/setrole @user [0/1/2] - Выдать права (в ответ)\n"
-        "/staff - Список стаффа\n\n"
-        "🏷️ НИКИ:\n"
-        "/snick [ник] - Установить ник (в ответ)\n"
-        "/rnick - Снять ник (в ответ)\n"
-        "/getnick - Узнать ник (в ответ)\n"
-        "/nlist - Список ников в беседе\n\n"
-        "🌍 СЕРВЕРА И ФРАКЦИИ:\n"
+        "🛡️ МОДЕРАЦИЯ (Уровень 1+):\n"
+        "/ban, /unban, /banlist, /kick\n"
+        "/warn, /unwarn, /mute, /unmute\n"
+        "/clear, /snick, /rnick, /getnick, /nlist\n\n"
+        
+        "🅰️ ЛИДЕРЫ И НАКАЗАНИЯ (Уровень 1+):\n"
+        "/appoint @user [фракция] [лидер|зам] [тип] - Назначить\n"
+        "/dismiss @user [причина] - Снять\n"
+        "/inactive @user [да|нет] - Неактив\n"
+        "/rep @user [+N|-N] - Репутация\n"
+        "/reprimand, /notice, /unreprimand, /unnotice - Наказания\n"
+        "/invite @user [Фракция] - Пригласить на сервер (по названию фракции)\n\n"
+
+        "👁️ СЛЕДЯЩИЕ (Уровень 2+):\n"
+        "/watcher_add, /watcher_remove, /watchers\n\n"
+
+        "🌍 УПРАВЛЕНИЕ СЕРВЕРАМИ (Только Владелец):\n"
         "/server_add [имя] - Добавить сервер\n"
+        "/server_list - Посмотреть ID серверов\n"
         "/server_remove [id] - Удалить сервер\n"
         "/server_rename [id] [имя] - Переименовать сервер\n"
         "/faction_add [id_сервера] [имя] [макс_дней] - Добавить фракцию\n"
-        "/faction_list - Список всех фракций\n"
-        "/leaders - Список всех лидеров\n"
-        "/zams - Список всех замов\n\n"
-        "🅰️ УПРАВЛЕНИЕ ЛИДЕРАМИ:\n"
-        "/appoint @user [фракция] [лидер|зам] [тип] - Назначить\n"
-        "/dismiss @user [причина] - Снять (по @user, ссылке или в ответ)\n"
-        "/card [@user] - Карточка лидера\n"
-        "/inactive @user [да|нет] - Статус неактива\n"
-        "/rep @user [+N|-N] - Изменить репутацию\n\n"
-        "‼️ НАКАЗАНИЯ ЛИДЕРАМ:\n"
-        "/reprimand @user [причина] - Выговор\n"
-        "/notice @user [причина] - Предупреждение\n"
-        "/unreprimand @user - Снять выговор\n"
-        "/unnotice @user - Снять пред\n\n"
-        "👁️ СЛЕДЯЩИЕ:\n"
-        "/watcher_add @user [фракция] - Добавить следящего\n"
-        "/watcher_remove @user [фракция] - Снять следящего\n"
-        "/watchers - Список всех следящих\n\n"
-        "📨 БЕСЕДЫ И ИНВАЙТЫ (для админов):\n"
-        "/conf_add [имя] - Запомнить эту беседу\n"
-        "/conf_link [Главная_беседа] - Привязать к главной\n"
+        "/faction_remove [id_или_имя] - Удалить фракцию\n"
+        "/faction_list - Список фракций\n\n"
+
+        "📨 ПРИВЯЗКА БЕСЕД (Только Владелец):\n"
+        "1. Напишите в нужной беседе: /conf_add [Имя_сервера]\n"
+        "2. Чтобы привязать эту беседу к главной, напишите: /conf_link [Имя_главной_беседы]\n"
         "/conf_list - Список всех бесед\n"
-        "/invite @user [беседа1] [беседа2] - Пригласить в беседы"
+        "/invite @user [Имя_беседы] - Прямой инвайт по названию беседы\n\n"
+
+        "ℹ️ ОБЩЕЕ:\n"
+        "/leaders, /zams, /card, /staff, /info"
     )
     await message.answer(text)
