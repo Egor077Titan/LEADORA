@@ -1,10 +1,21 @@
 import datetime
+import re
 from vkbottle.bot import Blueprint, Message
 from config import OWNER_ID
 from db import get_db
 from handlers.common import get_id_from_arg, get_mention, has_role, resolve_faction, get_effective_chat_id
 
 bp = Blueprint("social")
+
+# Вспомогательная функция для очистки текста от тега бота (например, /conf_link@club123)
+def get_clean_args(message: Message) -> list:
+    text = message.text
+    # Убираем саму команду и возможный тег @bot
+    parts = text.split()
+    if not parts: return []
+    # Отбрасываем первый элемент (команду) и элементы, начинающиеся с @
+    args = [p for p in parts[1:] if not p.startswith("@")]
+    return args
 
 async def _apply_punishment(message: Message, ptype: str, add: bool, cmd: str):
     if message.from_id != OWNER_ID and not await has_role(message, 1): return await message.answer("У вас нет прав (Ур. 1+).")
@@ -75,9 +86,9 @@ async def list_watchers(message: Message):
 async def add_chat_target(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может добавлять беседы.")
     if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в самой беседе, а не в ЛС.")
-    parts = message.text.split(maxsplit=1)
-    if len(parts) < 2: return await message.answer("Использование: /conf_add [имя]")
-    name = parts[1].strip()
+    args = get_clean_args(message)
+    if not args: return await message.answer("Использование: /conf_add [имя]")
+    name = " ".join(args)
     with get_db() as conn:
         existing = conn.execute("SELECT name FROM chat_targets WHERE chat_id=?", (message.chat_id,)).fetchone()
         if existing: return await message.answer(f"Эта беседа уже добавлена как «{existing[0]}». Используйте /conf_rename чтобы изменить имя.")
@@ -90,9 +101,9 @@ async def add_chat_target(message: Message):
 async def rename_chat_target(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может переименовывать беседы.")
     if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в самой беседе.")
-    parts = message.text.split(maxsplit=1)
-    if len(parts) < 2: return await message.answer("Использование: /conf_rename [новое_имя]")
-    new_name = parts[1].strip()
+    args = get_clean_args(message)
+    if not args: return await message.answer("Использование: /conf_rename [новое_имя]")
+    new_name = " ".join(args)
     with get_db() as conn:
         row = conn.execute("SELECT id FROM chat_targets WHERE chat_id=?", (message.chat_id,)).fetchone()
         if not row: return await message.answer("Эта беседа еще не добавлена. Сначала используйте /conf_add.")
@@ -104,18 +115,19 @@ async def rename_chat_target(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_remove"))
 async def rem_chat_target(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может удалять беседы.")
-    parts = message.text.split(maxsplit=1)
-    if len(parts) < 2: return await message.answer("Использование: /conf_remove [имя_беседы]")
-    with get_db() as conn: conn.execute("DELETE FROM chat_targets WHERE name=?", (parts[1].strip(),))
-    await message.answer(f"✅ Беседа «{parts[1].strip()}» удалена из базы.")
+    args = get_clean_args(message)
+    if not args: return await message.answer("Использование: /conf_remove [имя_беседы]")
+    name = " ".join(args)
+    with get_db() as conn: conn.execute("DELETE FROM chat_targets WHERE name=?", (name,))
+    await message.answer(f"✅ Беседа «{name}» удалена из базы.")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_link"))
 async def link_chat(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может привязывать беседы.")
     if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в дочерней беседе, а не в ЛС.")
-    parts = message.text.split(maxsplit=1)
-    if len(parts) < 2: return await message.answer("Использование: /conf_link [имя_главной_беседы]")
-    main_name = parts[1].strip()
+    args = get_clean_args(message)
+    if not args: return await message.answer("Использование: /conf_link [имя_главной_беседы]")
+    main_name = " ".join(args)
     with get_db() as conn:
         row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (main_name,)).fetchone()
         if not row: return await message.answer(f"❌ Главная беседа с названием «{main_name}» не найдена. Сначала напишите /conf_add {main_name} в главной беседе.")
@@ -132,7 +144,6 @@ async def list_chat_targets(message: Message):
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/invite"))
 async def invite_user(message: Message):
-    # Явно разрешаем следящим (allow_watcher=True)
     if not await has_role(message, 1, allow_watcher=True): return await message.answer("У вас нет прав (Ур. 1+ / Следящие).")
     parts = message.text.split()
     args = parts[1:]
