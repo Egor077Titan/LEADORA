@@ -80,8 +80,11 @@ def init_db():
                      (id INTEGER PRIMARY KEY AUTOINCREMENT,
                       name TEXT UNIQUE NOT NULL,
                       chat_id INTEGER NOT NULL)""")
+        
+        # Удаляем старую таблицу связей, если она была создана с другими колонками
+        c.execute("DROP TABLE IF EXISTS chat_links")
 
-        # НОВАЯ ТАБЛИЦА ДЛЯ ПРИВЯЗКИ БЕСЕД
+        # Создаем новую правильную таблицу
         c.execute("""CREATE TABLE IF NOT EXISTS chat_links
                      (main_chat_id INTEGER NOT NULL,
                       linked_chat_id INTEGER UNIQUE NOT NULL)""")
