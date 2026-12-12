@@ -76,11 +76,30 @@ async def add_chat_target(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может добавлять беседы.")
     if not message.chat_id: return
     parts = message.text.split(maxsplit=1)
-    if len(parts) < 2: return
-    try:
-        with get_db() as conn: conn.execute("INSERT INTO chat_targets (name, chat_id) VALUES (?,?)", (parts[1].strip(), message.chat_id))
-        await message.answer(f"✅ Беседа «{parts[1].strip()}» сохранена.")
-    except Exception as e: await message.answer(f"Ошибка: {e}")
+    if len(parts) < 2: return await message.answer("Использование: /conf_add [имя]")
+    name = parts[1].strip()
+    with get_db() as conn:
+        existing = conn.execute("SELECT name FROM chat_targets WHERE chat_id=?", (message.chat_id,)).fetchone()
+        if existing: return await message.answer(f"Эта беседа уже добавлена как «{existing[0]}». Используйте /conf_rename чтобы изменить имя.")
+        try:
+            conn.execute("INSERT INTO chat_targets (name, chat_id) VALUES (?,?)", (name, message.chat_id))
+            await message.answer(f"✅ Беседа «{name}» сохранена.")
+        except Exception as e: await message.answer(f"Ошибка (возможно, имя уже занято): {e}")
+
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_rename"))
+async def rename_chat_target(message: Message):
+    if message.from_id != OWNER_ID: return await message.answer("Только Владелец может переименовывать беседы.")
+    if not message.chat_id: return await message.answer("Эту команду нужно писать в той беседе, которую хотите переименовать.")
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2: return await message.answer("Использование: /conf_rename [новое_имя]")
+    new_name = parts[1].strip()
+    with get_db() as conn:
+        row = conn.execute("SELECT id FROM chat_targets WHERE chat_id=?", (message.chat_id,)).fetchone()
+        if not row: return await message.answer("Эта беседа еще не добавлена. Сначала используйте /conf_add.")
+        try:
+            conn.execute("UPDATE chat_targets SET name=? WHERE chat_id=?", (new_name, message.chat_id))
+            await message.answer(f"✅ Название беседы изменено на «{new_name}».")
+        except Exception as e: await message.answer(f"Ошибка (возможно, такое имя уже занято): {e}")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_remove"))
 async def rem_chat_target(message: Message):
@@ -115,31 +134,24 @@ async def invite_user(message: Message):
     if not await has_role(message, 1): return await message.answer("У вас нет прав (Ур. 1+).")
     parts = message.text.split()
     args = parts[1:]
-    
     target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
     if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ.")
     if not message.reply_message: args = args[1:]
-    
     if not args: return await message.answer("Укажите название беседы или название фракции.")
-    
     query = " ".join(args)
     chat_id = None
     invite_text = f"Приглашение по ссылке.\n🔗 Ссылка: "
 
-    # 1. Проверяем, является ли это названием фракции (Умный инвайт)
     faction = resolve_faction(query)
     if faction:
-        # Ищем беседу с названием сервера (например, если сервер RU-1, ищем беседу RU-1)
         with get_db() as conn:
             row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (faction["server"],)).fetchone()
             if row:
                 chat_id = row[0]
-                # Получаем должность пользователя для красивого сообщения
                 l_row = conn.execute("SELECT rank FROM leaders WHERE user_id=? AND faction_id=? AND is_active=1", (target_id, faction["id"])).fetchone()
                 rank = "Лидер" if l_row and l_row[0] == "leader" else "Зам" if l_row else "Участник"
                 invite_text = f"Вас приглашают на сервер «{faction['server']}».\n⭐ Фракция: {faction['name']}\n🎖️ Ваша должность: {rank}\n\n🔗 Ссылка: "
     
-    # 2. Если это не фракция, ищем по названию беседы
     if not chat_id:
         with get_db() as conn:
             row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (query,)).fetchone()
@@ -151,11 +163,9 @@ async def invite_user(message: Message):
     try:
         res = await message.ctx_api.messages.get_invite_link(peer_id=peer_id)
         invite_link = res.link
-        
         try:
             await message.ctx_api.messages.send(user_id=target_id, message=f"{invite_text}{invite_link}", random_id=0)
             await message.answer(f"✅ Приглашение для {await get_mention(message, target_id)} отправлено в ЛС.")
         except Exception: 
             await message.answer(f"✅ {invite_text}{invite_link}\n(ЛС закрыты, перешлите ссылку вручную)")
-            
     except Exception as e: await message.answer(f"❌ Ошибка при создании ссылки: {e}")
