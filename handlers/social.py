@@ -115,13 +115,11 @@ async def link_chat(message: Message):
     if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в дочерней беседе, а не в ЛС.")
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2: return await message.answer("Использование: /conf_link [имя_главной_беседы]")
-    
     main_name = parts[1].strip()
     with get_db() as conn:
         row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (main_name,)).fetchone()
         if not row: return await message.answer(f"❌ Главная беседа с названием «{main_name}» не найдена. Сначала напишите /conf_add {main_name} в главной беседе.")
         if row[0] == message.chat_id: return await message.answer("❌ Нельзя привязать беседу к самой себе.")
-        
         conn.execute("INSERT OR REPLACE INTO chat_links (main_chat_id, linked_chat_id) VALUES (?,?)", (row[0], message.chat_id))
     await message.answer(f"✅ Успешно! Теперь эта беседа привязана к главной «{main_name}». Все настройки стаффа и баны будут общими.")
 
@@ -134,7 +132,8 @@ async def list_chat_targets(message: Message):
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/invite"))
 async def invite_user(message: Message):
-    if not await has_role(message, 1): return await message.answer("У вас нет прав (Ур. 1+).")
+    # Явно разрешаем следящим (allow_watcher=True)
+    if not await has_role(message, 1, allow_watcher=True): return await message.answer("У вас нет прав (Ур. 1+ / Следящие).")
     parts = message.text.split()
     args = parts[1:]
     target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
