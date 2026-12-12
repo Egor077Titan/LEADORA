@@ -7,13 +7,12 @@ from handlers.common import get_id_from_arg, get_mention, has_role, resolve_fact
 
 bp = Blueprint("social")
 
-# Вспомогательная функция для очистки текста от тега бота (например, /conf_link@club123)
+# Функция, которая срезает тег бота (например, /conf_link@club123 Главная -> ["Главная"])
 def get_clean_args(message: Message) -> list:
     text = message.text
-    # Убираем саму команду и возможный тег @bot
     parts = text.split()
     if not parts: return []
-    # Отбрасываем первый элемент (команду) и элементы, начинающиеся с @
+    # Отбрасываем первый элемент (саму команду) и элементы, начинающиеся с @
     args = [p for p in parts[1:] if not p.startswith("@")]
     return args
 
