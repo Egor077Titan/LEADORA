@@ -58,4 +58,5 @@ async def global_handler(message: Message):
 
 if __name__ == "__main__":
     print("🤖 Бот запускается...")
-    bot.run_forever()
+    # ВОТ ЗДЕСЬ ИЗМЕНЕНИЕ: run_forever() заменен на run()
+    bot.run()
