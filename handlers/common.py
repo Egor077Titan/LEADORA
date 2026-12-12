@@ -118,7 +118,7 @@ async def start_handler(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/help"))
 async def help_handler(message: Message):
     text = (
-        "🛡️ МОДЕРАЦИЯ (Уровень 1+):\n"
+        "🛡️ МОДЕРАЦИЯ (Уровень 1+ / Следящие):\n"
         "/ban @user [мин] [причина] - Забанить\n"
         "/unban @user - Разбанить\n"
         "/banlist - Список забаненных\n"
@@ -129,13 +129,13 @@ async def help_handler(message: Message):
         "/unmute - Размутить (в ответ)\n"
         "/clear [кол-во] - Очистить чат\n\n"
         
-        "🏷️ НИКИ (Уровень 1+):\n"
+        "🏷️ НИКИ (Уровень 1+ / Следящие):\n"
         "/snick [ник] - Установить ник (в ответ)\n"
         "/rnick - Снять ник (в ответ)\n"
         "/getnick - Узнать ник (в ответ)\n"
         "/nlist - Список ников в беседе\n\n"
 
-        "🅰️ ЛИДЕРЫ И НАКАЗАНИЯ (Уровень 1+):\n"
+        "🅰️ ЛИДЕРЫ И НАКАЗАНИЯ (Уровень 1+ / Следящие):\n"
         "/appoint @user [фракция] [лидер|зам] [тип] - Назначить\n"
         "/dismiss @user [причина] - Снять\n"
         "/inactive @user [да|нет] - Неактив\n"
