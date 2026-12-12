@@ -74,7 +74,7 @@ async def list_watchers(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_add"))
 async def add_chat_target(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может добавлять беседы.")
-    if not message.chat_id: return
+    if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в самой беседе, а не в ЛС.")
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2: return await message.answer("Использование: /conf_add [имя]")
     name = parts[1].strip()
@@ -89,7 +89,7 @@ async def add_chat_target(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_rename"))
 async def rename_chat_target(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может переименовывать беседы.")
-    if not message.chat_id: return await message.answer("Эту команду нужно писать в той беседе, которую хотите переименовать.")
+    if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в самой беседе.")
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2: return await message.answer("Использование: /conf_rename [новое_имя]")
     new_name = parts[1].strip()
@@ -112,15 +112,18 @@ async def rem_chat_target(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_link"))
 async def link_chat(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может привязывать беседы.")
-    if not message.chat_id: return
+    if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в дочерней беседе, а не в ЛС.")
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2: return await message.answer("Использование: /conf_link [имя_главной_беседы]")
+    
+    main_name = parts[1].strip()
     with get_db() as conn:
-        row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (parts[1].strip(),)).fetchone()
-        if not row: return await message.answer("Главная беседа не найдена.")
-        if row[0] == message.chat_id: return await message.answer("Нельзя привязать к самой себе.")
+        row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (main_name,)).fetchone()
+        if not row: return await message.answer(f"❌ Главная беседа с названием «{main_name}» не найдена. Сначала напишите /conf_add {main_name} в главной беседе.")
+        if row[0] == message.chat_id: return await message.answer("❌ Нельзя привязать беседу к самой себе.")
+        
         conn.execute("INSERT OR REPLACE INTO chat_links (main_chat_id, linked_chat_id) VALUES (?,?)", (row[0], message.chat_id))
-    await message.answer(f"✅ Теперь эта беседа привязана к главной «{parts[1].strip()}».")
+    await message.answer(f"✅ Успешно! Теперь эта беседа привязана к главной «{main_name}». Все настройки стаффа и баны будут общими.")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/conf_list")
 async def list_chat_targets(message: Message):
