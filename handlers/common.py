@@ -13,8 +13,7 @@ def get_effective_chat_id(chat_id: int) -> int:
         with get_db() as conn:
             row = conn.execute("SELECT main_chat_id FROM chat_links WHERE linked_chat_id=?", (chat_id,)).fetchone()
             if row: return row[0]
-    except Exception:
-        pass
+    except Exception: pass
     return chat_id
 
 async def get_user_name(message: Message, user_id: int) -> str:
@@ -163,6 +162,7 @@ async def help_handler(message: Message):
 
         "📨 БЕСЕДЫ (Только Владелец):\n"
         "/conf_add [имя] - Добавить беседу\n"
+        "/conf_rename [новое_имя] - Изменить название этой беседы\n"
         "/conf_remove [имя] - Удалить беседу\n"
         "/conf_link [Главная] - Привязать к главной\n"
         "/conf_list - Список бесед\n\n"
