@@ -112,8 +112,18 @@ async def rem_chat_target(message: Message):
     args = get_clean_args(message)
     if not args: return await message.answer("Использование: /conf_remove [имя_беседы]")
     name = " ".join(args)
-    with get_db() as conn: conn.execute("DELETE FROM chat_targets WHERE name=?", (name,))
-    await message.answer(f"✅ Беседа «{name}» удалена из базы.")
+    
+    with get_db() as conn:
+        # Находим ID беседы, чтобы почистить связи
+        row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (name,)).fetchone()
+        if row:
+            cid = row[0]
+            # Удаляем беседу и все её связи (чтобы не было KeyError)
+            conn.execute("DELETE FROM chat_targets WHERE chat_id=?", (cid,))
+            conn.execute("DELETE FROM chat_links WHERE main_chat_id=? OR linked_chat_id=?", (cid, cid))
+            await message.answer(f"✅ Беседа «{name}» и её привязки удалены из базы.")
+        else:
+            await message.answer(f"Беседа с именем «{name}» не найдена.")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_link"))
 async def link_chat(message: Message):
@@ -143,7 +153,6 @@ async def unlink_chat(message: Message):
         conn.execute("DELETE FROM chat_links WHERE linked_chat_id=?", (message.chat_id,))
     await message.answer("✅ Успешно! Беседа отвязана от главной.")
 
-# ИСПРАВЛЕНО: startswith вместо ==
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_list"))
 async def list_chat_targets(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может смотреть список.")
@@ -159,10 +168,11 @@ async def list_chat_targets(message: Message):
         
         for chat_id, name in all_chats:
             if chat_id in links:
-                main_name = names_dict.get(links[chat_id], "Неизвестно")
+                main_name = names_dict.get(links[chat_id], "Неизвестная беседа")
                 text += f"🔗 {name} (ID: {chat_id}) -> привязана к «{main_name}»\n"
             else:
-                children = [names_dict[cid] for cid, mid in links.items() if mid == chat_id]
+                # Безопасное извлечение (чтобы не было KeyError, если беседа удалена)
+                children = [names_dict.get(cid, "Удаленная беседа") for cid, mid in links.items() if mid == chat_id]
                 if children:
                     text += f"👑 {name} (ID: {chat_id}) — ГЛАВНАЯ\n"
                     for child in children:
