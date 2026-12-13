@@ -118,7 +118,7 @@ async def start_handler(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/help"))
 async def help_handler(message: Message):
     text = (
-        "🛡️ МОДЕРАЦИЯ (Уровень 1+ / Следящие):\n"
+        "🛡️ МОДЕРАЦИЯ (Уровень 1+):\n"
         "/ban @user [мин] [причина] - Забанить\n"
         "/unban @user - Разбанить\n"
         "/banlist - Список забаненных\n"
@@ -129,15 +129,15 @@ async def help_handler(message: Message):
         "/unmute - Размутить (в ответ)\n"
         "/clear [кол-во] - Очистить чат\n\n"
         
-        "🏷️ НИКИ (Уровень 1+ / Следящие):\n"
+        "🏷️ НИКИ (Уровень 1+):\n"
         "/snick [ник] - Установить ник (в ответ)\n"
         "/rnick - Снять ник (в ответ)\n"
         "/getnick - Узнать ник (в ответ)\n"
         "/nlist - Список ников в беседе\n\n"
 
-        "🅰️ ЛИДЕРЫ И НАКАЗАНИЯ (Уровень 1+ / Следящие):\n"
+        "🅰️ ЛИДЕРЫ И НАКАЗАНИЯ (Уровень 1+):\n"
         "/appoint @user [фракция] [лидер|зам] [тип] - Назначить\n"
-        "/dismiss @user [причина] - Снять\n"
+        "/dismiss @user [причина] - Снять (и кикнуть с бесед)\n"
         "/inactive @user [да|нет] - Неактив\n"
         "/rep @user [+N|-N] - Репутация\n"
         "/reprimand @user [причина] - Выговор\n"
@@ -165,7 +165,8 @@ async def help_handler(message: Message):
         "/conf_rename [новое_имя] - Изменить название этой беседы\n"
         "/conf_remove [имя] - Удалить беседу\n"
         "/conf_link [Главная] - Привязать к главной\n"
-        "/conf_list - Список бесед\n\n"
+        "/conf_unlink - Отвязать от главной (писать в дочерней)\n"
+        "/conf_list - Показать дерево бесед\n\n"
 
         "ℹ️ ОБЩЕЕ:\n"
         "/leaders - Список лидеров\n"
