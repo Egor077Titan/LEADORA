@@ -49,10 +49,8 @@ async def add_faction(message: Message):
     else: name = " ".join(parts[2:])
     
     with get_db() as conn:
-        # Проверка на дубликат перед добавлением
         existing = conn.execute("SELECT id FROM factions WHERE server_id=? AND name=?", (server_id, name)).fetchone()
-        if existing:
-            return await message.answer(f"❌ Фракция «{name}» уже существует на этом сервере!")
+        if existing: return await message.answer(f"❌ Фракция «{name}» уже существует на этом сервере!")
         try:
             conn.execute("INSERT INTO factions (server_id, name, max_days) VALUES (?,?,?)", (server_id, name, max_days))
             await message.answer(f"✅ Фракция «{name}» добавлена.")
@@ -68,8 +66,7 @@ async def remove_faction(message: Message):
     
     with get_db() as conn:
         leaders = conn.execute("SELECT id FROM leaders WHERE faction_id=?", (faction["id"],)).fetchall()
-        for l in leaders:
-            conn.execute("DELETE FROM punishments WHERE leader_id=?", (l[0],))
+        for l in leaders: conn.execute("DELETE FROM punishments WHERE leader_id=?", (l[0],))
         conn.execute("DELETE FROM leaders WHERE faction_id=?", (faction["id"],))
         conn.execute("DELETE FROM watchers WHERE faction_id=?", (faction["id"],))
         conn.execute("DELETE FROM factions WHERE id=?", (faction["id"],))
@@ -153,17 +150,20 @@ async def remove_leader(message: Message):
     name = await get_mention(message, target_id)
     await message.answer(f"✅ {name} снят.\n📝 {reason}")
     
-    # АВТОКИК ПРИ СНЯТИИ
+    # УЛУЧШЕННЫЙ АВТОКИК
     if chats:
-        kicked = 0
+        kicked, failed = 0, 0
         for c in chats:
             try:
                 await message.ctx_api.messages.remove_chat_user(chat_id=c[0], member_id=target_id)
                 kicked += 1
             except Exception:
-                pass
+                failed += 1
+                
         if kicked > 0:
-            await message.answer(f"👢 Автоматически исключен из {kicked} бесед.")
+            await message.answer(f"👢 Успешно исключен из {kicked} бесед.")
+        if failed > 0:
+            await message.answer(f"⚠️ Не удалось исключить из {failed} бесед. Убедитесь, что бот является админом в этих беседах.")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/inactive"))
 async def inactive_cmd(message: Message):
