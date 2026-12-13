@@ -144,28 +144,28 @@ async def remove_leader(message: Message):
         if not row: return await message.answer("Нет активной лидерки.")
         conn.execute("UPDATE leaders SET is_active=0, removed_at=? WHERE id=?", (datetime.datetime.now().isoformat(), row[0]))
         
-        # Получаем все беседы (ID и ИМЯ) для автокика
         chats = conn.execute("SELECT chat_id, name FROM chat_targets").fetchall()
 
     name = await get_mention(message, target_id)
-    await message.answer(f"✅ {name} снят.\n📝 {reason}")
+    await message.answer(f"✅ {name} снят с должности.\n📝 {reason}")
     
     if chats:
-        kicked = 0
-        failed_chats = []
+        kicked, failed = [], []
         for c_id, c_name in chats:
             try:
                 await message.ctx_api.messages.remove_chat_user(chat_id=c_id, member_id=target_id)
-                kicked += 1
+                kicked.append(c_name)
             except Exception:
-                failed_chats.append(c_name)
+                failed.append(c_name)
                 
-        if kicked > 0:
-            await message.answer(f"👢 Успешно исключен из {kicked} бесед.")
-        if failed_chats:
-            # Выводим список бесед, откуда не смогли кикнуть
-            failed_text = ", ".join(failed_chats[:10]) # Ограничиваем вывод, чтобы не спамить
-            await message.answer(f"⚠️ Не удалось кикнуть из: {failed_text}.\nПричина: бот не админ в этих беседах.")
+        report = ""
+        if kicked:
+            report += f"👢 Кикнут из: {', '.join(kicked)}\n"
+        if failed:
+            report += f"⚠️ Не удалось кикнуть из: {', '.join(failed)}.\n(Причина: бот не админ в этих беседах)."
+            
+        if report:
+            await message.answer(report)
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/inactive"))
 async def inactive_cmd(message: Message):
