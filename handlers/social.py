@@ -143,17 +143,15 @@ async def unlink_chat(message: Message):
         conn.execute("DELETE FROM chat_links WHERE linked_chat_id=?", (message.chat_id,))
     await message.answer("✅ Успешно! Беседа отвязана от главной.")
 
-# ЖЕЛЕЗОБЕТОННЫЙ СПИСОК ВСЕХ БЕСЕД
-@bp.on.message(func=lambda m: m.text and m.text.lower() == "/conf_list")
+# ИСПРАВЛЕНО: startswith вместо ==
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_list"))
 async def list_chat_targets(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может смотреть список.")
     
     with get_db() as conn:
-        # Достаем ВСЕ беседы
         all_chats = conn.execute("SELECT chat_id, name FROM chat_targets ORDER BY name").fetchall()
         if not all_chats: return await message.answer("В базе вообще нет сохраненных бесед.")
         
-        # Достаем все привязки
         links = {r[1]: r[0] for r in conn.execute("SELECT main_chat_id, linked_chat_id FROM chat_links").fetchall()}
         names_dict = {r[0]: r[1] for r in all_chats}
         
@@ -161,11 +159,9 @@ async def list_chat_targets(message: Message):
         
         for chat_id, name in all_chats:
             if chat_id in links:
-                # Это дочерняя беседа
                 main_name = names_dict.get(links[chat_id], "Неизвестно")
                 text += f"🔗 {name} (ID: {chat_id}) -> привязана к «{main_name}»\n"
             else:
-                # Проверяем, есть ли у нее дочерние
                 children = [names_dict[cid] for cid, mid in links.items() if mid == chat_id]
                 if children:
                     text += f"👑 {name} (ID: {chat_id}) — ГЛАВНАЯ\n"
