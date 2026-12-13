@@ -1,5 +1,4 @@
 import datetime
-import re
 from vkbottle.bot import Blueprint, Message
 from config import OWNER_ID
 from db import get_db
@@ -7,14 +6,10 @@ from handlers.common import get_id_from_arg, get_mention, has_role, resolve_fact
 
 bp = Blueprint("social")
 
-# Функция, которая срезает тег бота (например, /conf_link@club123 Главная -> ["Главная"])
 def get_clean_args(message: Message) -> list:
-    text = message.text
-    parts = text.split()
+    parts = message.text.split()
     if not parts: return []
-    # Отбрасываем первый элемент (саму команду) и элементы, начинающиеся с @
-    args = [p for p in parts[1:] if not p.startswith("@")]
-    return args
+    return [p for p in parts[1:] if not p.startswith("@")]
 
 async def _apply_punishment(message: Message, ptype: str, add: bool, cmd: str):
     if message.from_id != OWNER_ID and not await has_role(message, 1): return await message.answer("У вас нет прав (Ур. 1+).")
@@ -137,19 +132,43 @@ async def link_chat(message: Message):
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/conf_list")
 async def list_chat_targets(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может смотреть список.")
-    with get_db() as conn: rows = conn.execute("SELECT name, chat_id FROM chat_targets ORDER BY name").fetchall()
+    
+    # Показываем, какие беседы привязаны к главной (НОВАЯ ФИЧА)
+    with get_db() as conn: 
+        rows = conn.execute(
+            "SELECT c.name, c.chat_id, m.name as main_name FROM chat_targets c "
+            "LEFT JOIN chat_links l ON c.chat_id = l.linked_chat_id "
+            "LEFT JOIN chat_targets m ON m.chat_id = l.main_chat_id "
+            "ORDER BY c.name"
+        ).fetchall()
+        
     if not rows: return await message.answer("Пусто.")
-    await message.answer("📨 БЕСЕДЫ:\n\n" + "\n".join(f"• {n} (chat_id={c})" for n, c in rows))
+    
+    text = "📨 БЕСЕДЫ:\n\n"
+    for name, chat_id, main_name in rows:
+        if main_name:
+            text += f"• {name} (ID: {chat_id}) — 🔗 привязана к «{main_name}»\n"
+        else:
+            text += f"• {name} (ID: {chat_id}) — 👑 Главная\n"
+            
+    await message.answer(text)
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/invite"))
 async def invite_user(message: Message):
     if not await has_role(message, 1, allow_watcher=True): return await message.answer("У вас нет прав (Ур. 1+ / Следящие).")
     parts = message.text.split()
     args = parts[1:]
+    
+    # Защита: если не ответили и не указали @user
+    if not message.reply_message and (not args or args[0].startswith("Курлика")):
+        return await message.answer("❌ Вы не указали пользователя!\nОтветьте на сообщение человека или напишите: /invite @id123 [Фракция]")
+
     target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
-    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ.")
+    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
     if not message.reply_message: args = args[1:]
+    
     if not args: return await message.answer("Укажите название беседы или название фракции.")
+    
     query = " ".join(args)
     chat_id = None
     invite_text = f"Приглашение по ссылке.\n🔗 Ссылка: "
