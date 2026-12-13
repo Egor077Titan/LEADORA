@@ -14,7 +14,7 @@ async def add_server(message: Message):
     try:
         with get_db() as conn: conn.execute("INSERT INTO servers (name) VALUES (?)", (parts[1].strip(),))
         await message.answer(f"✅ Сервер «{parts[1].strip()}» добавлен.")
-    except Exception as e: await message.answer(f"Ошибка: {e}")
+    except Exception as e: await message.answer(f"Ошибка (возможно, такой сервер уже есть): {e}")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/server_remove"))
 async def remove_server(message: Message):
@@ -47,10 +47,16 @@ async def add_faction(message: Message):
     server_id, max_days = int(parts[1]), 0
     if parts[-1].isdigit(): max_days = int(parts[-1]); name = " ".join(parts[2:-1])
     else: name = " ".join(parts[2:])
-    try:
-        with get_db() as conn: conn.execute("INSERT INTO factions (server_id, name, max_days) VALUES (?,?,?)", (server_id, name, max_days))
-        await message.answer(f"✅ Фракция «{name}» добавлена.")
-    except Exception as e: await message.answer(f"Ошибка: {e}")
+    
+    with get_db() as conn:
+        # Проверка на дубликат перед добавлением
+        existing = conn.execute("SELECT id FROM factions WHERE server_id=? AND name=?", (server_id, name)).fetchone()
+        if existing:
+            return await message.answer(f"❌ Фракция «{name}» уже существует на этом сервере!")
+        try:
+            conn.execute("INSERT INTO factions (server_id, name, max_days) VALUES (?,?,?)", (server_id, name, max_days))
+            await message.answer(f"✅ Фракция «{name}» добавлена.")
+        except Exception as e: await message.answer(f"Ошибка: {e}")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/faction_remove"))
 async def remove_faction(message: Message):
@@ -61,15 +67,12 @@ async def remove_faction(message: Message):
     if not faction: return await message.answer("Фракция не найдена.")
     
     with get_db() as conn:
-        # Очищаем связанные данные (лидеры, наказания, следящие)
         leaders = conn.execute("SELECT id FROM leaders WHERE faction_id=?", (faction["id"],)).fetchall()
         for l in leaders:
             conn.execute("DELETE FROM punishments WHERE leader_id=?", (l[0],))
         conn.execute("DELETE FROM leaders WHERE faction_id=?", (faction["id"],))
         conn.execute("DELETE FROM watchers WHERE faction_id=?", (faction["id"],))
-        # Удаляем саму фракцию
         conn.execute("DELETE FROM factions WHERE id=?", (faction["id"],))
-        
     await message.answer(f"✅ Фракция «{faction['name']}» и все её данные удалены.")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/faction_list")
@@ -129,7 +132,7 @@ async def appoint_leader(message: Message):
     try:
         with get_db() as conn: conn.execute("INSERT INTO leaders (user_id, faction_id, rank, appointed_at, appoint_type) VALUES (?,?,?,?,?)", (target_id, faction["id"], rank, datetime.datetime.now().isoformat(), appoint_type))
         await message.answer(f"✅ {await get_mention(message, target_id)} назначен ({rank}).")
-    except Exception as e: await message.answer(f"Ошибка: {e}")
+    except Exception as e: await message.answer(f"Ошибка (возможно, пользователь уже лидер): {e}")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/dismiss"))
 async def remove_leader(message: Message):
@@ -137,12 +140,30 @@ async def remove_leader(message: Message):
     parts = message.text.split(maxsplit=2)
     target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, parts[1]) if len(parts) > 1 else 0)
     if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ.")
+    
     reason = parts[2] if len(parts) > 2 else "Не указана"
     with get_db() as conn:
         row = conn.execute("SELECT id FROM leaders WHERE user_id=? AND is_active=1 LIMIT 1", (target_id,)).fetchone()
         if not row: return await message.answer("Нет активной лидерки.")
         conn.execute("UPDATE leaders SET is_active=0, removed_at=? WHERE id=?", (datetime.datetime.now().isoformat(), row[0]))
-    await message.answer(f"✅ {await get_mention(message, target_id)} снят.\n📝 {reason}")
+        
+        # Получаем все беседы для автокика
+        chats = conn.execute("SELECT chat_id FROM chat_targets").fetchall()
+
+    name = await get_mention(message, target_id)
+    await message.answer(f"✅ {name} снят.\n📝 {reason}")
+    
+    # АВТОКИК ПРИ СНЯТИИ
+    if chats:
+        kicked = 0
+        for c in chats:
+            try:
+                await message.ctx_api.messages.remove_chat_user(chat_id=c[0], member_id=target_id)
+                kicked += 1
+            except Exception:
+                pass
+        if kicked > 0:
+            await message.answer(f"👢 Автоматически исключен из {kicked} бесед.")
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/inactive"))
 async def inactive_cmd(message: Message):
