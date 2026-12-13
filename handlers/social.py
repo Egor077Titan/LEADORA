@@ -122,59 +122,53 @@ async def link_chat(message: Message):
     args = get_clean_args(message)
     if not args: return await message.answer("Использование: /conf_link [имя_главной_беседы]")
     main_name = " ".join(args)
+    
     with get_db() as conn:
-        row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (main_name,)).fetchone()
+        # Ищем по частичному совпадению (если напишут "ГОС", найдет "Следящие ГОС Структур")
+        row = conn.execute("SELECT chat_id, name FROM chat_targets WHERE name LIKE ?", (f"%{main_name}%",)).fetchone()
         if not row: return await message.answer(f"❌ Главная беседа с названием «{main_name}» не найдена. Сначала напишите /conf_add {main_name} в главной беседе.")
         if row[0] == message.chat_id: return await message.answer("❌ Нельзя привязать беседу к самой себе.")
+        
         conn.execute("INSERT OR REPLACE INTO chat_links (main_chat_id, linked_chat_id) VALUES (?,?)", (row[0], message.chat_id))
-    await message.answer(f"✅ Успешно! Теперь эта беседа привязана к главной «{main_name}».")
+        main_real_name = row[1]
+        
+    await message.answer(f"✅ Успешно! Теперь эта беседа привязана к главной «{main_real_name}».")
 
-# НОВАЯ КОМАНДА ДЛЯ ОТВЯЗКИ
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_unlink"))
 async def unlink_chat(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может отвязывать беседы.")
     if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в той беседе, которую хотите отвязать.")
-    
     with get_db() as conn:
         row = conn.execute("SELECT main_chat_id FROM chat_links WHERE linked_chat_id=?", (message.chat_id,)).fetchone()
-        if not row:
-            return await message.answer("❌ Эта беседа не привязана ни к какой главной беседе.")
+        if not row: return await message.answer("❌ Эта беседа не привязана ни к какой главной беседе.")
         conn.execute("DELETE FROM chat_links WHERE linked_chat_id=?", (message.chat_id,))
-        
-    await message.answer("✅ Успешно! Беседа отвязана от главной. Теперь у неё свои локальные настройки стаффа и баны.")
+    await message.answer("✅ Успешно! Беседа отвязана от главной.")
 
-# ОБНОВЛЕННЫЙ СПИСОК (ДЕРЕВО)
 @bp.on.message(func=lambda m: m.text and m.text.lower() == "/conf_list")
 async def list_chat_targets(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может смотреть список.")
-    
     with get_db() as conn:
-        # Ищем все главные беседы (те, которые ни к чему не привязаны)
         mains = conn.execute(
             "SELECT c.chat_id, c.name FROM chat_targets c "
             "LEFT JOIN chat_links l ON c.chat_id = l.linked_chat_id "
             "WHERE l.linked_chat_id IS NULL"
         ).fetchall()
-        
         if not mains: return await message.answer("Нет зарегистрированных бесед.")
         
         text = "📨 СТРУКТУРА БЕСЕД:\n\n"
         for main_id, main_name in mains:
             text += f"👑 ГЛАВНАЯ: {main_name} (ID: {main_id})\n"
-            # Ищем дочерние беседы для этой главной
             linked = conn.execute(
                 "SELECT c.name, c.chat_id FROM chat_links l "
                 "JOIN chat_targets c ON c.chat_id = l.linked_chat_id "
                 "WHERE l.main_chat_id=?", (main_id,)
             ).fetchall()
             
-            if not linked:
-                text += "  └ (нет привязанных бесед)\n"
+            if not linked: text += "  └ (нет привязанных бесед)\n"
             else:
                 for child_name, child_id in linked:
                     text += f"  └ 🔗 {child_name} (ID: {child_id})\n"
             text += "\n"
-            
     await message.answer(text)
 
 @bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/invite"))
