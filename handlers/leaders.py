@@ -1,4 +1,5 @@
 import datetime
+import asyncio
 from vkbottle.bot import Blueprint, Message
 from config import OWNER_ID
 from db import get_db
@@ -33,7 +34,7 @@ async def rename_server(message: Message):
     with get_db() as conn: conn.execute("UPDATE servers SET name=? WHERE id=?", (parts[2].strip(), int(parts[1])))
     await message.answer("✅ Сервер переименован.")
 
-@bp.on.message(func=lambda m: m.text and m.text.lower() == "/server_list")
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/server_list"))
 async def list_servers(message: Message):
     with get_db() as conn: rows = conn.execute("SELECT id, name FROM servers ORDER BY id").fetchall()
     if not rows: return await message.answer("Серверов нет.")
@@ -72,7 +73,7 @@ async def remove_faction(message: Message):
         conn.execute("DELETE FROM factions WHERE id=?", (faction["id"],))
     await message.answer(f"✅ Фракция «{faction['name']}» и все её данные удалены.")
 
-@bp.on.message(func=lambda m: m.text and m.text.lower() == "/faction_list")
+@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/faction_list"))
 async def list_factions(message: Message):
     with get_db() as conn: rows = conn.execute("SELECT f.id, f.name, s.name, f.max_days FROM factions f JOIN servers s ON s.id=f.server_id ORDER BY f.id").fetchall()
     if not rows: return await message.answer("Пусто.")
@@ -153,6 +154,8 @@ async def remove_leader(message: Message):
         kicked, failed = [], []
         for c_id, c_name in chats:
             try:
+                # Добавляем паузу, чтобы ВК не выдавал ошибку Too Many Requests
+                await asyncio.sleep(0.5) 
                 await message.ctx_api.messages.remove_chat_user(chat_id=c_id, member_id=target_id)
                 kicked.append(c_name)
             except Exception:
@@ -162,7 +165,7 @@ async def remove_leader(message: Message):
         if kicked:
             report += f"👢 Кикнут из: {', '.join(kicked)}\n"
         if failed:
-            report += f"⚠️ Не удалось кикнуть из: {', '.join(failed)}.\n(Причина: бот не админ в этих беседах)."
+            report += f"⚠️ Не удалось кикнуть из: {', '.join(failed)}.\n(Причина: бот не админ в этих беседах, или ВК заблокировал запрос)."
             
         if report:
             await message.answer(report)
