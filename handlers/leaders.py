@@ -13,6 +13,7 @@ from handlers.common import (
     get_owner_id,
     has_registered_chats,
     has_role,
+    is_owner,
     require_group,
     resolve_faction,
     resolve_reply_target,
@@ -89,15 +90,15 @@ async def _kick_from_group(message: Message, user_id: int, group_chat_id):
 
 
 # ============================================================
-#  Сервера
+#  Сервера (только владелец)
 # ============================================================
 @bp.on.message(func=lambda m: command(m, "/server_add"))
 async def add_server(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2 or not parts[1].strip():
@@ -149,8 +150,8 @@ async def rename_server(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     parts = message.text.split(maxsplit=2)
     if len(parts) < 3:
@@ -179,8 +180,8 @@ async def remove_server(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2, allow_watcher=False):
-        await message.answer("❌ Удалять сервер может только владелец/администратор группы.")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     parts = message.text.split()
     if len(parts) < 2:
@@ -226,15 +227,15 @@ async def remove_server(message: Message):
 
 
 # ============================================================
-#  Фракции
+#  Фракции (доступ 1+)
 # ============================================================
 @bp.on.message(func=lambda m: command(m, "/faction_add"))
 async def add_faction(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
     parts = message.text.split()
     if len(parts) < 3:
@@ -310,8 +311,8 @@ async def remove_faction(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2, allow_watcher=False):
-        await message.answer("❌ Удалять фракцию может только владелец/администратор группы.")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
     parts = message.text.split()
     if len(parts) < 2:
@@ -344,15 +345,15 @@ async def remove_faction(message: Message):
 
 
 # ============================================================
-#  Лидеры и замы
+#  Лидеры и замы (доступ 1+)
 # ============================================================
 @bp.on.message(func=lambda m: command(m, "/appoint"))
 async def appoint_leader(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
 
     parts = message.text.split()
@@ -433,8 +434,8 @@ async def dismiss_leader(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
 
     parts = message.text.split()
@@ -491,7 +492,6 @@ async def dismiss_leader(message: Message):
         f"📝 Причина: {reason}"
     )
 
-    # ИСПРАВЛЕНО: кикаем всегда (как в старой версии), без проверок на OWNER_ID и остаток ролей
     kicked, failed = await _kick_from_group(message, target_id, group_chat_id)
     report = ""
     if kicked:
@@ -510,8 +510,8 @@ async def dismiss_all(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
 
     parts = message.text.split()
@@ -552,7 +552,6 @@ async def dismiss_all(message: Message):
         f"📝 Причина: {reason}"
     )
 
-    # ИСПРАВЛЕНО: кикаем всех снятых из бесед группы
     kicked_total, failed_total = [], []
     for uid in user_ids:
         k, f = await _kick_from_group(message, uid, group_chat_id)
@@ -651,8 +650,8 @@ async def inactive_cmd(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
     parts = message.text.split()
     if len(parts) < 2 or parts[-1].lower() not in ("yes", "no", "да", "нет"):
@@ -695,8 +694,8 @@ async def rep_cmd(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
     parts = message.text.split()
     if len(parts) < 2:
