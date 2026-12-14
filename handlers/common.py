@@ -45,17 +45,23 @@ async def get_mention(message: Message, user_id: int, chat_id: int = None) -> st
     name = await get_user_name(message, user_id)
     return f"[id{user_id}|{name}]"
 
+# ЖЕЛЕЗОБЕТОННЫЙ ПОИСК ID (добавлен regex для ссылок)
 async def get_id_from_arg(message: Message, arg: str) -> int:
     match = re.search(r'\[id(\d+)\|', arg)
     if match: return int(match.group(1))
+    
     arg = arg.replace("@", "").strip()
-    if arg.startswith("id") and arg[2:].isdigit(): return int(arg[2:])
-    if arg.isdigit(): return int(arg)
-    if "vk.com/id" in arg:
-        parts = arg.split("id")
-        if parts[-1].isdigit(): return int(parts[-1])
+    
+    # Регулярка для ссылок вида vk.com/id12345
+    match_link = re.search(r'vk\.com/id(\d+)', arg)
+    if match_link: return int(match_link.group(1))
+    
     if "vk.com/" in arg:
         arg = arg.split("vk.com/")[-1].split("?")[0].strip("/")
+        
+    if arg.startswith("id") and arg[2:].isdigit(): return int(arg[2:])
+    if arg.isdigit(): return int(arg)
+    
     try:
         res = await message.ctx_api.utils.resolve_screen_name(screen_name=arg)
         if res and res.type == "user": return res.object_id
