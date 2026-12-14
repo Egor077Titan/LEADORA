@@ -1,234 +1,750 @@
+import asyncio
 import datetime
+import time
+
 from vkbottle.bot import Blueprint, Message
-from config import OWNER_ID
-from db import get_db
-from handlers.common import get_id_from_arg, get_mention, has_role, resolve_faction, get_effective_chat_id
+
+from db import get_db, merge_group_data
+from handlers.common import (
+    command,
+    get_chat_title,
+    get_effective_chat_id,
+    get_group_faction_ids,
+    get_mention,
+    has_registered_chats,
+    has_role,
+    require_group,
+    send_long,
+    split_faction_prefix,
+    split_target,
+)
 
 bp = Blueprint("social")
 
-def get_clean_args(message: Message) -> list:
-    parts = message.text.split()
-    if not parts: return []
-    return [p for p in parts[1:] if not p.startswith("@")]
 
+# ============================================================
+#  Наказания лидерам
+# ============================================================
 async def _apply_punishment(message: Message, ptype: str, add: bool, cmd: str):
-    if message.from_id != OWNER_ID and not await has_role(message, 1): return await message.answer("У вас нет прав (Ур. 1+).")
-    parts = message.text.split(maxsplit=2)
-    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, parts[1]) if len(parts) > 1 else 0)
-    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ.")
-    reason = parts[-1] if not message.reply_message and len(parts) > 2 else parts[2] if len(parts) > 2 else "Не указана"
+    group_chat_id, ok = await require_group(message)
+    if not ok:
+        return
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
+        return
+
+    target_id, rest = await split_target(message, message.text.split()[1:])
+    if not target_id:
+        await message.answer(
+            f"Использование: {cmd} [@user|ответ|пересылка] [фракция] [причина]"
+        )
+        return
+
+    faction, used = split_faction_prefix(rest, group_chat_id)
+    reason = " ".join(rest[used:]).strip() or "Не указана"
+
     with get_db() as conn:
-        leader = conn.execute("SELECT id FROM leaders WHERE user_id=? AND is_active=1 LIMIT 1", (target_id,)).fetchone()
-        if not leader: return await message.answer("Нет лидерки.")
+        if faction:
+            leader = conn.execute(
+                "SELECT id FROM leaders WHERE user_id=? AND faction_id=? AND is_active=1 "
+                "ORDER BY id DESC LIMIT 1",
+                (target_id, faction["id"]),
+            ).fetchone()
+        else:
+            faction_ids = get_group_faction_ids(group_chat_id)
+            if not faction_ids:
+                await message.answer("❌ В этой группе нет фракций.")
+                return
+            placeholders = ",".join("?" * len(faction_ids))
+            leader = conn.execute(
+                f"SELECT id FROM leaders WHERE user_id=? AND is_active=1 "
+                f"AND faction_id IN ({placeholders}) ORDER BY id DESC LIMIT 1",
+                (target_id, *faction_ids),
+            ).fetchone()
+
+        if not leader:
+            await message.answer("ℹ️ У пользователя нет активной лидерки в этой группе.")
+            return
         leader_id = leader[0]
-        if add: conn.execute("INSERT INTO punishments (leader_id, ptype, reason, issued_by, issued_at) VALUES (?,?,?,?,?)", (leader_id, ptype, reason, message.from_id, datetime.datetime.now().isoformat()))
+
+        if add:
+            conn.execute(
+                "INSERT INTO punishments "
+                "(leader_id, ptype, reason, issued_by, issued_at) "
+                "VALUES (?,?,?,?,?)",
+                (
+                    leader_id,
+                    ptype,
+                    reason,
+                    message.from_id,
+                    datetime.datetime.now().isoformat(),
+                ),
+            )
         else:
-            row = conn.execute("SELECT id FROM punishments WHERE leader_id=? AND ptype=? AND active=1 ORDER BY id DESC LIMIT 1", (leader_id, ptype)).fetchone()
-            if not row: return await message.answer("Нечего снимать.")
+            row = conn.execute(
+                "SELECT id FROM punishments "
+                "WHERE leader_id=? AND ptype=? AND active=1 "
+                "ORDER BY id DESC LIMIT 1",
+                (leader_id, ptype),
+            ).fetchone()
+            if not row:
+                await message.answer("ℹ️ У лидера нет активных наказаний этого типа.")
+                return
             conn.execute("UPDATE punishments SET active=0 WHERE id=?", (row[0],))
-        cnt = conn.execute("SELECT COUNT(*) FROM punishments WHERE leader_id=? AND ptype=? AND active=1", (leader_id, ptype)).fetchone()[0]
-    label = {"v": "выговор", "p": "пред"}[ptype]
-    await message.answer(f"✅ {await get_mention(message, target_id)}: {'+' if add else '−'}1 {label}. Всего: {cnt}.")
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/reprimand"))
-async def add_v(message: Message): await _apply_punishment(message, "v", True, "/reprimand")
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/notice"))
-async def add_p(message: Message): await _apply_punishment(message, "p", True, "/notice")
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/unreprimand"))
-async def rem_v(message: Message): await _apply_punishment(message, "v", False, "/unreprimand")
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/unnotice"))
-async def rem_p(message: Message): await _apply_punishment(message, "p", False, "/unnotice")
+        count = conn.execute(
+            "SELECT COUNT(*) FROM punishments "
+            "WHERE leader_id=? AND ptype=? AND active=1",
+            (leader_id, ptype),
+        ).fetchone()[0]
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher_add"))
+    name = await get_mention(message, target_id, message.chat_id)
+    label = {"v": "выговор", "p": "предупреждение"}[ptype]
+    sign = "+" if add else "−"
+    await message.answer(
+        f"{name}: {sign}1 {label}. Всего активных: {count}.\n📝 Причина: {reason}"
+    )
+
+
+@bp.on.message(func=lambda m: command(m, "/reprimand"))
+async def add_reprimand(message: Message):
+    await _apply_punishment(message, "v", True, "/reprimand")
+
+
+@bp.on.message(func=lambda m: command(m, "/notice"))
+async def add_notice(message: Message):
+    await _apply_punishment(message, "p", True, "/notice")
+
+
+@bp.on.message(func=lambda m: command(m, "/unreprimand"))
+async def remove_reprimand(message: Message):
+    await _apply_punishment(message, "v", False, "/unreprimand")
+
+
+@bp.on.message(func=lambda m: command(m, "/unnotice"))
+async def remove_notice(message: Message):
+    await _apply_punishment(message, "p", False, "/unnotice")
+
+
+# ============================================================
+#  Следящие
+# ============================================================
+@bp.on.message(func=lambda m: command(m, "/watcher_add"))
 async def add_watcher(message: Message):
-    if not await has_role(message, 2): return await message.answer("У вас нет прав (Ур. 2+).")
-    parts = message.text.split()
-    args = parts[1:]
-    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
-    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ.")
-    faction = resolve_faction(" ".join(args if message.reply_message else args[1:]))
-    if not faction: return await message.answer("Фракция не найдена.")
+    group_chat_id, ok = await require_group(message)
+    if not ok:
+        return
+    if not await has_role(message, 2):
+        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+        return
+
+    target_id, rest = await split_target(message, message.text.split()[1:])
+    if not target_id:
+        await message.answer("Использование: /watcher_add [@user|ответ] [фракция]")
+        return
+    faction, _used = split_faction_prefix(rest, group_chat_id)
+    if not faction:
+        await message.answer("❌ Укажите фракцию. Пример: /watcher_add @user Мэрия")
+        return
+
     try:
-        with get_db() as conn: conn.execute("INSERT INTO watchers (user_id, faction_id, added_by, added_at) VALUES (?,?,?,?)", (target_id, faction["id"], message.from_id, datetime.datetime.now().isoformat()))
-        await message.answer(f"✅ {await get_mention(message, target_id)} теперь следящий за «{faction['name']}».")
-    except: await message.answer("Уже следящий.")
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO watchers (user_id, faction_id, added_by, added_at) "
+                "VALUES (?,?,?,?)",
+                (
+                    target_id,
+                    faction["id"],
+                    message.from_id,
+                    datetime.datetime.now().isoformat(),
+                ),
+            )
+        name = await get_mention(message, target_id, message.chat_id)
+        await message.answer(
+            f"✅ {name} теперь следящий за фракцией «{faction['name']}»."
+        )
+    except Exception:
+        await message.answer("ℹ️ Этот пользователь уже следящий за данной фракцией.")
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watcher_remove"))
-async def rem_watcher(message: Message):
-    if not await has_role(message, 2): return await message.answer("У вас нет прав (Ур. 2+).")
-    parts = message.text.split()
-    args = parts[1:]
-    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
-    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ.")
-    faction = resolve_faction(" ".join(args if message.reply_message else args[1:]))
-    if not faction: return
-    with get_db() as conn: conn.execute("DELETE FROM watchers WHERE user_id=? AND faction_id=?", (target_id, faction["id"]))
-    await message.answer(f"✅ Снят с должности следящего.")
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/watchers"))
-async def list_watchers(message: Message):
-    with get_db() as conn: rows = conn.execute("SELECT w.user_id, f.name FROM watchers w JOIN factions f ON f.id = w.faction_id ORDER BY f.id").fetchall()
-    if not rows: return await message.answer("Следящих нет.")
-    text = "👁️ СЛЕДЯЩИЕ:\n\n"
-    current = None
-    for u, fname in rows:
-        if current != fname: text += f"\n🔹 {fname}:\n"; current = fname
-        text += f"  • {await get_mention(message, u, message.chat_id)}\n"
-    await message.answer(text)
+@bp.on.message(func=lambda m: command(m, "/watcher_remove"))
+async def remove_watcher(message: Message):
+    group_chat_id, ok = await require_group(message)
+    if not ok:
+        return
+    if not await has_role(message, 2):
+        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+        return
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_add"))
-async def add_chat_target(message: Message):
-    if message.from_id != OWNER_ID: return await message.answer("Только Владелец может добавлять беседы.")
-    if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в самой беседе, а не в ЛС.")
-    args = get_clean_args(message)
-    if not args: return await message.answer("Использование: /conf_add [имя]")
-    name = " ".join(args)
+    target_id, rest = await split_target(message, message.text.split()[1:])
+    if not target_id:
+        await message.answer(
+            "Использование: /watcher_remove [@user|ответ] [фракция]\n"
+            "Без фракции снимаются все следящие должности пользователя в группе."
+        )
+        return
+
+    faction, _used = split_faction_prefix(rest, group_chat_id)
     with get_db() as conn:
-        existing = conn.execute("SELECT name FROM chat_targets WHERE chat_id=?", (message.chat_id,)).fetchone()
-        if existing: return await message.answer(f"Эта беседа уже добавлена как «{existing[0]}». Используйте /conf_rename чтобы изменить имя.")
-        try:
-            conn.execute("INSERT INTO chat_targets (name, chat_id) VALUES (?,?)", (name, message.chat_id))
-            await message.answer(f"✅ Беседа «{name}» сохранена.")
-        except Exception as e: await message.answer(f"Ошибка (возможно, имя уже занято): {e}")
-
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_rename"))
-async def rename_chat_target(message: Message):
-    if message.from_id != OWNER_ID: return await message.answer("Только Владелец может переименовывать беседы.")
-    if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в самой беседе.")
-    args = get_clean_args(message)
-    if not args: return await message.answer("Использование: /conf_rename [новое_имя]")
-    new_name = " ".join(args)
-    with get_db() as conn:
-        row = conn.execute("SELECT id FROM chat_targets WHERE chat_id=?", (message.chat_id,)).fetchone()
-        if not row: return await message.answer("Эта беседа еще не добавлена. Сначала используйте /conf_add.")
-        try:
-            conn.execute("UPDATE chat_targets SET name=? WHERE chat_id=?", (new_name, message.chat_id))
-            await message.answer(f"✅ Название беседы изменено на «{new_name}».")
-        except Exception as e: await message.answer(f"Ошибка (возможно, такое имя уже занято): {e}")
-
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_remove"))
-async def rem_chat_target(message: Message):
-    if message.from_id != OWNER_ID: return await message.answer("Только Владелец может удалять беседы.")
-    args = get_clean_args(message)
-    if not args: return await message.answer("Использование: /conf_remove [имя_беседы]")
-    name = " ".join(args)
-    
-    with get_db() as conn:
-        row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (name,)).fetchone()
-        if row:
-            cid = row[0]
-            conn.execute("DELETE FROM chat_targets WHERE chat_id=?", (cid,))
-            conn.execute("DELETE FROM chat_links WHERE main_chat_id=? OR linked_chat_id=?", (cid, cid))
-            await message.answer(f"✅ Беседа «{name}» и её привязки удалены из базы.")
+        if faction:
+            conn.execute(
+                "DELETE FROM watchers WHERE user_id=? AND faction_id=?",
+                (target_id, faction["id"]),
+            )
+            where = f" с фракции «{faction['name']}»"
         else:
-            await message.answer(f"Беседа с именем «{name}» не найдена.")
+            faction_ids = get_group_faction_ids(group_chat_id)
+            if not faction_ids:
+                await message.answer("❌ В этой группе нет фракций.")
+                return
+            placeholders = ",".join("?" * len(faction_ids))
+            conn.execute(
+                f"DELETE FROM watchers WHERE user_id=? "
+                f"AND faction_id IN ({placeholders})",
+                (target_id, *faction_ids),
+            )
+            where = " со всех фракций группы"
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_link"))
-async def link_chat(message: Message):
-    if message.from_id != OWNER_ID: return await message.answer("Только Владелец может привязывать беседы.")
-    if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в дочерней беседе, а не в ЛС.")
-    args = get_clean_args(message)
-    if not args: return await message.answer("Использование: /conf_link [имя_главной_беседы]")
-    main_name = " ".join(args)
-    
+    name = await get_mention(message, target_id, message.chat_id)
+    await message.answer(f"✅ {name} снят{where}.")
+
+
+@bp.on.message(func=lambda m: command(m, "/watchers"))
+async def list_watchers(message: Message):
+    group_chat_id, ok = await require_group(message)
+    if not ok:
+        return
     with get_db() as conn:
-        row = conn.execute("SELECT chat_id, name FROM chat_targets WHERE name LIKE ?", (f"%{main_name}%",)).fetchone()
-        if not row: return await message.answer(f"❌ Главная беседа с названием «{main_name}» не найдена. Сначала напишите /conf_add {main_name} в главной беседе.")
-        if row[0] == message.chat_id: return await message.answer("❌ Нельзя привязать беседу к самой себе.")
-        
-        conn.execute("INSERT OR REPLACE INTO chat_links (main_chat_id, linked_chat_id) VALUES (?,?)", (row[0], message.chat_id))
-        main_real_name = row[1]
-        
-    await message.answer(f"✅ Успешно! Теперь эта беседа привязана к главной «{main_real_name}».")
+        if has_registered_chats():
+            rows = conn.execute(
+                "SELECT w.user_id, f.name, f.id "
+                "FROM watchers w JOIN factions f ON f.id = w.faction_id "
+                "WHERE f.group_chat_id=? ORDER BY f.id, w.user_id",
+                (group_chat_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT w.user_id, f.name, f.id "
+                "FROM watchers w JOIN factions f ON f.id = w.faction_id "
+                "ORDER BY f.id, w.user_id"
+            ).fetchall()
+    if not rows:
+        await message.answer("Следящих пока нет.")
+        return
+    text = "👁️ СПИСОК СЛЕДЯЩИХ:\n"
+    current = None
+    for user_id, fname, fid in rows:
+        if fid != current:
+            text += f"\n🔹 {fname}:\n"
+            current = fid
+        mention = await get_mention(message, user_id, message.chat_id)
+        text += f"  • {mention}\n"
+    await send_long(message, text)
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_unlink"))
-async def unlink_chat(message: Message):
-    if message.from_id != OWNER_ID: return await message.answer("Только Владелец может отвязывать беседы.")
-    if not message.chat_id: return await message.answer("❌ Эту команду нужно писать в той беседе, которую хотите отвязать.")
-    with get_db() as conn:
-        row = conn.execute("SELECT main_chat_id FROM chat_links WHERE linked_chat_id=?", (message.chat_id,)).fetchone()
-        if not row: return await message.answer("❌ Эта беседа не привязана ни к какой главной беседе.")
-        conn.execute("DELETE FROM chat_links WHERE linked_chat_id=?", (message.chat_id,))
-    await message.answer("✅ Успешно! Беседа отвязана от главной.")
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/conf_list"))
-async def list_chat_targets(message: Message):
-    if message.from_id != OWNER_ID: return await message.answer("Только Владелец может смотреть список.")
-    
-    with get_db() as conn:
-        # ОЧИСТКА МЕРТВЫХ СВЯЗЕЙ (защита от "Удаленная беседа")
-        conn.execute("DELETE FROM chat_links WHERE main_chat_id NOT IN (SELECT chat_id FROM chat_targets)")
-        conn.execute("DELETE FROM chat_links WHERE linked_chat_id NOT IN (SELECT chat_id FROM chat_targets)")
+# ============================================================
+#  Главная беседа и привязки
+# ============================================================
+@bp.on.message(func=lambda m: command(m, "/conf_add"))
+async def add_chat_target(message: Message):
+    if not message.chat_id:
+        await message.answer("❌ Эту команду нужно писать в самой беседе, а не в ЛС.")
+        return
+    if not await has_role(message, 2, allow_watcher=False):
+        await message.answer(
+            "❌ У вас нет прав (нужен уровень 2+).\n"
+            "Права есть у владельца бота, администратора/создателя беседы.\n"
+            "Если OWNER_ID не задан — создатель беседы может выполнить /claim."
+        )
+        return
+    if get_effective_chat_id(message.chat_id) != message.chat_id:
+        await message.answer(
+            "⚠️ Эта беседа уже привязана к другой как дочерняя.\n"
+            "Сначала /conf_unlink, потом /conf_add."
+        )
+        return
 
-        all_chats = conn.execute("SELECT chat_id, name FROM chat_targets ORDER BY name").fetchall()
-        if not all_chats: return await message.answer("В базе вообще нет сохраненных бесед.")
-        
-        links = {r[1]: r[0] for r in conn.execute("SELECT main_chat_id, linked_chat_id FROM chat_links").fetchall()}
-        names_dict = {r[0]: r[1] for r in all_chats}
-        
-        text = "📨 СПИСОК ВСЕХ БЕСЕД:\n\n"
-        
-        for chat_id, name in all_chats:
-            if chat_id in links:
-                main_name = names_dict.get(links[chat_id], "Неизвестная беседа")
-                text += f"🔗 {name} (ID: {chat_id}) -> привязана к «{main_name}»\n"
-            else:
-                children = [names_dict.get(cid, "Удаленная беседа") for cid, mid in links.items() if mid == chat_id]
-                if children:
-                    text += f"👑 {name} (ID: {chat_id}) — ГЛАВНАЯ\n"
-                    for child in children:
-                        text += f"    └ 🔗 {child}\n"
+    parts = message.text.split(maxsplit=1)
+    name = parts[1].strip() if len(parts) > 1 else ""
+    if not name:
+        name = await get_chat_title(message)
+
+    try:
+        with get_db() as conn:
+            existing = conn.execute(
+                "SELECT id, name FROM chat_targets WHERE chat_id=?",
+                (message.chat_id,),
+            ).fetchone()
+            if existing:
+                if name != existing[1]:
+                    conn.execute(
+                        "UPDATE chat_targets SET name=? WHERE id=?",
+                        (name, existing[0]),
+                    )
+                    await message.answer(
+                        f"✅ Название беседы изменено: «{existing[1]}» → «{name}»."
+                    )
                 else:
-                    text += f"⚪ {name} (ID: {chat_id}) — независимая\n"
-                    
-    await message.answer(text)
+                    await message.answer(
+                        f"ℹ️ Эта беседа уже зарегистрирована как «{name}»."
+                    )
+                return
 
-@bp.on.message(func=lambda m: m.text and m.text.lower().startswith("/invite"))
-async def invite_user(message: Message):
-    if not await has_role(message, 1, allow_watcher=True): return await message.answer("У вас нет прав (Ур. 1+ / Следящие).")
-    parts = message.text.split()
-    args = parts[1:]
-    
-    if not message.reply_message and not args:
-        return await message.answer("❌ Вы не указали пользователя!\nОтветьте на сообщение человека или напишите: /invite @id123 [Фракция]")
+            was_empty = conn.execute(
+                "SELECT COUNT(*) FROM chat_targets"
+            ).fetchone()[0] == 0
+            conn.execute(
+                "INSERT INTO chat_targets (name, chat_id, group_chat_id) "
+                "VALUES (?,?,?)",
+                (name, message.chat_id, message.chat_id),
+            )
+            if was_empty:
+                conn.execute(
+                    "UPDATE servers SET group_chat_id=? WHERE group_chat_id IS NULL",
+                    (message.chat_id,),
+                )
+                conn.execute(
+                    "UPDATE factions SET group_chat_id=? WHERE group_chat_id IS NULL",
+                    (message.chat_id,),
+                )
+    except Exception as e:
+        await message.answer(
+            f"❌ Ошибка (возможно, беседа с таким названием уже есть): {e}"
+        )
+        return
 
-    target_id = message.reply_message.from_id if message.reply_message else await get_id_from_arg(message, args[0])
-    if not target_id: 
-        return await message.answer("❌ Пользователь не найден. Если это ссылка, проверьте её правильность, или просто ответьте на сообщение человека.")
-        
-    if not message.reply_message: args = args[1:]
-    
-    if not args: return await message.answer("Укажите название беседы или название фракции.")
-    
-    query = " ".join(args)
-    chat_id = None
-    invite_text = f"Приглашение по ссылке.\n🔗 Ссылка: "
+    await message.answer(
+        f"✅ Беседа «{name}» сохранена как главная.\n"
+        "Теперь в остальных беседах выполните: /conf_link " + name
+    )
 
-    faction = resolve_faction(query)
-    if faction:
+
+@bp.on.message(func=lambda m: command(m, "/conf_rename"))
+async def rename_chat_target(message: Message):
+    if not message.chat_id:
+        await message.answer("❌ Только в беседе.")
+        return
+    if not await has_role(message, 2, allow_watcher=False):
+        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+        return
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        await message.answer("Использование: /conf_rename [новое название]")
+        return
+    new_name = parts[1].strip()
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id FROM chat_targets WHERE chat_id=?", (message.chat_id,)
+        ).fetchone()
+        if not row:
+            await message.answer(
+                "❌ Эта беседа ещё не добавлена. Сначала /conf_add [название]."
+            )
+            return
+        try:
+            conn.execute(
+                "UPDATE chat_targets SET name=? WHERE id=?", (new_name, row[0])
+            )
+        except Exception as e:
+            await message.answer(f"❌ Ошибка (возможно, имя занято): {e}")
+            return
+    await message.answer(f"✅ Название беседы изменено на «{new_name}».")
+
+
+@bp.on.message(func=lambda m: command(m, "/conf_remove"))
+async def remove_chat_target(message: Message):
+    if not await has_role(message, 2, allow_watcher=False):
+        await message.answer("❌ Удалять беседы может только владелец/администратор группы.")
+        return
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2:
+        await message.answer("Использование: /conf_remove [название]")
+        return
+    name = parts[1].strip()
+
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT chat_id FROM chat_targets WHERE LOWER(name)=LOWER(?)",
+            (name,),
+        ).fetchone()
+        if not row:
+            await message.answer(f"❌ Беседа «{name}» не найдена.")
+            return
+        chat_id = row[0]
+        conn.execute("DELETE FROM chat_targets WHERE chat_id=?", (chat_id,))
+        conn.execute(
+            "DELETE FROM chat_links WHERE main_chat_id=? OR linked_chat_id=?",
+            (chat_id, chat_id),
+        )
+        # Дочерние беседы становятся независимыми.
+        conn.execute(
+            "UPDATE chat_targets SET group_chat_id=chat_id "
+            "WHERE group_chat_id=? AND chat_id<>?",
+            (chat_id, chat_id),
+        )
+    await message.answer(
+        f"✅ Беседа «{name}» удалена из списка. Фракции и лидеры сохранены."
+    )
+
+
+@bp.on.message(func=lambda m: command(m, "/conf_link"))
+async def link_chat(message: Message):
+    if not message.chat_id:
+        await message.answer("❌ Эту команду нужно писать в дочерней беседе.")
+        return
+    if not await has_role(message, 2, allow_watcher=False):
+        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+        return
+
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
         with get_db() as conn:
-            row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (faction["server"],)).fetchone()
-            if row:
-                chat_id = row[0]
-                l_row = conn.execute("SELECT rank FROM leaders WHERE user_id=? AND faction_id=? AND is_active=1", (target_id, faction["id"])).fetchone()
-                rank = "Лидер" if l_row and l_row[0] == "leader" else "Зам" if l_row else "Участник"
-                invite_text = f"Вас приглашают на сервер «{faction['server']}».\n⭐ Фракция: {faction['name']}\n🎖️ Ваша должность: {rank}\n\n🔗 Ссылка: "
-    
-    if not chat_id:
-        with get_db() as conn:
-            row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (query,)).fetchone()
-            if row: chat_id = row[0]
+            rows = conn.execute(
+                "SELECT name FROM chat_targets ORDER BY name"
+            ).fetchall()
+        names = ", ".join(r[0] for r in rows) or "пока нет"
+        await message.answer(
+            "Использование: /conf_link [название главной беседы]\n"
+            f"Доступные названия: {names}"
+        )
+        return
+    main_name = parts[1].strip()
+    title = await get_chat_title(message)
 
-    if not chat_id: 
-        return await message.answer(f"❌ Беседа или фракция «{query}» не найдены.\nУбедитесь, что вы сделали /conf_add в этой беседе или создали фракцию с таким названием.")
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT chat_id, name, COALESCE(group_chat_id, chat_id) "
+            "FROM chat_targets WHERE LOWER(name)=LOWER(?)",
+            (main_name,),
+        ).fetchone()
+        if not row:
+            await message.answer(
+                f"❌ Главная беседа «{main_name}» не найдена.\n"
+                "Сначала напишите /conf_add [название] в главной беседе."
+            )
+            return
+        main_chat_id = row[0]
+        real_name = row[1]
+        if main_chat_id == message.chat_id:
+            await message.answer("❌ Нельзя привязать беседу к самой себе.")
+            return
+        if get_effective_chat_id(main_chat_id) != main_chat_id:
+            await message.answer(
+                "❌ Эта беседа сама является дочерней. Привязываться можно только к главной."
+            )
+            return
+        if conn.execute(
+            "SELECT 1 FROM chat_links WHERE main_chat_id=? LIMIT 1",
+            (message.chat_id,),
+        ).fetchone():
+            await message.answer(
+                "❌ У этой беседы есть свои дочерние беседы.\n"
+                "Сначала отвяжите их (/conf_unlink в них), потом привязывайте эту."
+            )
+            return
 
+        already = conn.execute(
+            "SELECT main_chat_id FROM chat_links WHERE linked_chat_id=?",
+            (message.chat_id,),
+        ).fetchone()
+        if already and already[0] != main_chat_id:
+            await message.answer(
+                "❌ Эта беседа уже привязана к другой главной.\n"
+                "Сначала выполните /conf_unlink, затем привязывайте заново."
+            )
+            return
+
+        # Автоматически регистрируем дочернюю беседу, чтобы она была видна в /conf_list.
+        child = conn.execute(
+            "SELECT id, name FROM chat_targets WHERE chat_id=?",
+            (message.chat_id,),
+        ).fetchone()
+        if not child:
+            base = title
+            idx = 1
+            while conn.execute(
+                "SELECT 1 FROM chat_targets WHERE LOWER(name)=LOWER(?)",
+                (base,),
+            ).fetchone():
+                idx += 1
+                base = f"{title} [{message.chat_id}]" if idx == 2 else f"{title} [{idx}]"
+            conn.execute(
+                "INSERT INTO chat_targets (name, chat_id, group_chat_id) VALUES (?,?,?)",
+                (base, message.chat_id, main_chat_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE chat_targets SET group_chat_id=? WHERE id=?",
+                (main_chat_id, child[0]),
+            )
+
+        conn.execute(
+            "INSERT OR REPLACE INTO chat_links (main_chat_id, linked_chat_id) "
+            "VALUES (?,?)",
+            (main_chat_id, message.chat_id),
+        )
+        merge_group_data(conn, message.chat_id, main_chat_id)
+
+    await message.answer(
+        f"✅ Беседа привязана к главной «{real_name}».\n"
+        "Теперь здесь работают команды лидеров, следящих и инвайтов этой группы."
+    )
+
+
+@bp.on.message(func=lambda m: command(m, "/conf_unlink"))
+async def unlink_chat(message: Message):
+    if not message.chat_id:
+        await message.answer("❌ Только в беседе.")
+        return
+    if not await has_role(message, 2, allow_watcher=False):
+        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+        return
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT main_chat_id FROM chat_links WHERE linked_chat_id=?",
+            (message.chat_id,),
+        ).fetchone()
+        if not row:
+            await message.answer("ℹ️ Эта беседа не привязана ни к какой главной.")
+            return
+        conn.execute(
+            "DELETE FROM chat_links WHERE linked_chat_id=?", (message.chat_id,)
+        )
+        conn.execute(
+            "UPDATE chat_targets SET group_chat_id=chat_id WHERE chat_id=?",
+            (message.chat_id,),
+        )
+    await message.answer(
+        "✅ Беседа отвязана от главной.\n"
+        "Данные (серверы, фракции, лидеры) остались в главной группе."
+    )
+
+
+@bp.on.message(func=lambda m: command(m, "/conf_list"))
+async def list_chat_targets(message: Message):
+    with get_db() as conn:
+        targets = conn.execute(
+            "SELECT chat_id, name, COALESCE(group_chat_id, chat_id) AS gid "
+            "FROM chat_targets ORDER BY name"
+        ).fetchall()
+        links = conn.execute(
+            "SELECT main_chat_id, linked_chat_id FROM chat_links"
+        ).fetchall()
+    if not targets:
+        await message.answer(
+            "В базе нет сохранённых бесед.\n"
+            "Зайдите в главную беседу и выполните /conf_add [название]."
+        )
+        return
+
+    names = {r[0]: r[1] for r in targets}
+    child_to_main = {r[1]: r[0] for r in links}
+    main_to_children = {}
+    for main, child in links:
+        main_to_children.setdefault(main, []).append(child)
+
+    text = "📨 СПИСОК БЕСЕД:\n\n"
+    shown = set()
+    for chat_id, name, gid in targets:
+        if chat_id in child_to_main:
+            main = child_to_main[chat_id]
+            main_name = names.get(main, f"chat_id={main}")
+            text += f"🔗 {name} (ID: {chat_id}) → привязана к «{main_name}»\n"
+            shown.add(chat_id)
+        elif chat_id in main_to_children or gid == chat_id:
+            text += f"👑 {name} (ID: {chat_id}) — ГЛАВНАЯ\n"
+            for child in main_to_children.get(chat_id, []):
+                child_name = names.get(child, f"chat_id={child}")
+                text += f"    └ 🔗 {child_name} (ID: {child})\n"
+                shown.add(child)
+            shown.add(chat_id)
+        else:
+            text += f"⚪ {name} (ID: {chat_id}) — независимая\n"
+            shown.add(chat_id)
+
+    for main, children in main_to_children.items():
+        if main not in shown:
+            text += f"👑 chat_id={main} — ГЛАВНАЯ\n"
+            for child in children:
+                text += f"    └ 🔗 {names.get(child, 'chat_id=' + str(child))}\n"
+    await send_long(message, text)
+
+
+# ============================================================
+#  Инвайты
+# ============================================================
+def _short_chat_id(chat_id: int) -> int:
+    return chat_id - 2000000000 if chat_id >= 2000000000 else chat_id
+
+
+async def _get_invite_link(message: Message, chat_id: int):
     peer_id = 2000000000 + chat_id
     try:
         res = await message.ctx_api.messages.get_invite_link(peer_id=peer_id)
-        invite_link = res.link
-        try:
-            await message.ctx_api.messages.send(user_id=target_id, message=f"{invite_text}{invite_link}", random_id=0)
-            await message.answer(f"✅ Приглашение для {await get_mention(message, target_id)} отправлено в ЛС.")
-        except Exception: 
-            await message.answer(f"✅ {invite_text}{invite_link}\n(ЛС закрыты, перешлите ссылку вручную)")
-    except Exception as e: await message.answer(f"❌ Ошибка при создании ссылки: {e}")
+        link = getattr(res, "link", None)
+        if link:
+            return link
+        if isinstance(res, dict):
+            return res.get("link")
+    except Exception:
+        pass
+    try:
+        res = await message.ctx_api.request(
+            "messages.getInviteLink", {"peer_id": peer_id}
+        )
+        if isinstance(res, dict):
+            return res.get("link")
+        return getattr(res, "link", None)
+    except Exception:
+        return None
+
+
+async def _invite_to_chat(message: Message, chat_id: int, user_id: int, chat_name: str):
+    real_id = _short_chat_id(chat_id)
+    try:
+        await message.ctx_api.messages.add_chat_user(
+            chat_id=real_id, user_id=user_id
+        )
+        return "added", "", None
+    except Exception as e:
+        error = str(e)
+        link = await _get_invite_link(message, real_id)
+        if link:
+            try:
+                await message.ctx_api.messages.send(
+                    user_id=user_id,
+                    message=(
+                        f"Вас приглашают в беседу «{chat_name}».\n"
+                        f"🔗 Ссылка: {link}"
+                    ),
+                    random_id=int(time.time() * 1000) % 2_000_000_000,
+                )
+                return "link", error, link
+            except Exception:
+                return "link_failed", error, link
+        return "failed", error, None
+
+
+@bp.on.message(func=lambda m: command(m, "/invite"))
+async def invite_user(message: Message):
+    group_chat_id, ok = await require_group(message)
+    if not ok:
+        return
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+ / следящий).")
+        return
+
+    target_id, rest = await split_target(message, message.text.split()[1:])
+    if not target_id:
+        await message.answer(
+            "❌ Вы не указали пользователя.\n"
+            "Ответьте на сообщение, перешлите его или напишите:\n"
+            "/invite @id123 Название1 Название2"
+        )
+        return
+
+    names = []
+    for token in rest:
+        for piece in token.split(","):
+            piece = piece.strip()
+            if piece:
+                names.append(piece)
+
+    with get_db() as conn:
+        if has_registered_chats():
+            targets = conn.execute(
+                "SELECT name, chat_id FROM chat_targets "
+                "WHERE COALESCE(group_chat_id, chat_id)=? ORDER BY name",
+                (group_chat_id,),
+            ).fetchall()
+        else:
+            targets = conn.execute(
+                "SELECT name, chat_id FROM chat_targets ORDER BY name"
+            ).fetchall()
+
+    if not targets:
+        await message.answer(
+            "❌ В этой группе нет зарегистрированных бесед.\n"
+            "Зайдите в нужную беседу и выполните /conf_add [название]."
+        )
+        return
+
+    available = {row[0].lower(): (row[0], row[1]) for row in targets}
+
+    if not names:
+        # По умолчанию приглашаем в текущую беседу (если она зарегистрирована).
+        current = None
+        for row in targets:
+            if row[1] == message.chat_id:
+                current = (row[0], row[1])
+                break
+        if current:
+            names = [current[0]]
+        else:
+            listing = ", ".join(row[0] for row in targets)
+            await message.answer(
+                "❌ Укажите беседы через пробел или запятую.\n"
+                f"Доступные: {listing}\n"
+                "По умолчанию: /invite @user — приглашение в текущую беседу\n"
+                "Во все сразу: /invite @user all"
+            )
+            return
+
+    selected = []
+    missing = []
+    use_all = any(n.lower() == "all" for n in names)
+    if use_all:
+        selected = [(row[0], row[1]) for row in targets]
+    else:
+        for name in names:
+            found = available.get(name.lower())
+            if found:
+                if found not in selected:
+                    selected.append(found)
+            else:
+                missing.append(name)
+
+    if not selected:
+        await message.answer(
+            "❌ Не найдено ни одной беседы из списка.\n"
+            "Проверьте названия командой /conf_list"
+        )
+        return
+
+    name = await get_mention(message, target_id, message.chat_id)
+    added, via_link, failed = [], [], []
+    links = []
+
+    for idx, (chat_name, chat_id) in enumerate(selected):
+        status, error, link = await _invite_to_chat(
+            message, chat_id, target_id, chat_name
+        )
+        if status == "added":
+            added.append(chat_name)
+        elif status in ("link", "link_failed"):
+            via_link.append(chat_name)
+            if link:
+                links.append(f"• {chat_name}: {link}")
+        else:
+            failed.append(f"{chat_name} ({error})")
+        if idx + 1 < len(selected):
+            await asyncio.sleep(0.4)
+
+    text = f"📨 Инвайт для {name}\n\n"
+    if added:
+        text += "✅ Добавлен в беседы:\n" + "\n".join(f"• {x}" for x in added) + "\n"
+    if via_link:
+        text += (
+            "\n📨 Не удалось добавить напрямую. Ссылки-приглашения:\n"
+            + "\n".join(links)
+            + "\n"
+        )
+    if failed:
+        text += "\n❌ Не удалось:\n" + "\n".join(f"• {x}" for x in failed) + "\n"
+    if missing:
+        text += "\n⚠️ Беседы не найдены: " + ", ".join(missing) + "\n"
+    text += (
+        "\n💡 Чтобы бот добавлял напрямую, он должен быть администратором "
+        "в целевых беседах."
+    )
+    await send_long(message, text)
