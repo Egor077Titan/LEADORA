@@ -585,41 +585,36 @@ def _short_chat_id(chat_id: int) -> int:
 
 async def _get_invite_link(message: Message, chat_id: int):
     peer_id = 2000000000 + chat_id
-    try:
-        res = await message.ctx_api.request(
-            "messages.getInviteLink", {"peer_id": peer_id, "reset": 1}
-        )
-        if isinstance(res, dict):
-            return res.get("link")
-        return getattr(res, "link", None)
-    except Exception:
-        return None
+    for reset_val in (0, 1):
+        try:
+            res = await message.ctx_api.request(
+                "messages.getInviteLink", {"peer_id": peer_id, "reset": reset_val}
+            )
+            link = res.get("link") if isinstance(res, dict) else getattr(res, "link", None)
+            if link:
+                return link
+        except Exception:
+            continue
+    return None
 
 
 async def _invite_to_chat(message: Message, chat_id: int, user_id: int, chat_name: str):
     real_id = _short_chat_id(chat_id)
+    link = await _get_invite_link(message, real_id)
+    if not link:
+        return "failed", "ВК не разрешил получить ссылку (проверьте права бота и настройки беседы)", None
     try:
-        await message.ctx_api.messages.add_chat_user(
-            chat_id=real_id, user_id=user_id
+        await message.ctx_api.messages.send(
+            user_id=user_id,
+            message=(
+                f"Вас приглашают в беседу «{chat_name}».\n"
+                f"🔗 Ссылка: {link}"
+            ),
+            random_id=int(time.time() * 1000) % 2_000_000_000,
         )
-        return "added", "", None
-    except Exception as e:
-        error = str(e)
-        link = await _get_invite_link(message, real_id)
-        if link:
-            try:
-                await message.ctx_api.messages.send(
-                    user_id=user_id,
-                    message=(
-                        f"Вас приглашают в беседу «{chat_name}».\n"
-                        f"🔗 Ссылка: {link}"
-                    ),
-                    random_id=int(time.time() * 1000) % 2_000_000_000,
-                )
-                return "link", error, link
-            except Exception:
-                return "link_failed", error, link
-        return "failed", error, None
+        return "link", "", link
+    except Exception:
+        return "link_failed", "", link
 
 
 @bp.on.message(func=lambda m: command(m, "/invite"))
@@ -708,16 +703,14 @@ async def invite_user(message: Message):
         return
 
     name = await get_mention(message, target_id, message.chat_id)
-    added, via_link, failed = [], [], []
+    via_link, failed = [], []
     links = []
 
     for idx, (chat_name, chat_id) in enumerate(selected):
         status, error, link = await _invite_to_chat(
             message, chat_id, target_id, chat_name
         )
-        if status == "added":
-            added.append(chat_name)
-        elif status in ("link", "link_failed"):
+        if status in ("link", "link_failed"):
             via_link.append(chat_name)
             if link:
                 links.append(f"• {chat_name}: {link}")
@@ -727,11 +720,9 @@ async def invite_user(message: Message):
             await asyncio.sleep(0.4)
 
     text = f"📨 Инвайт для {name}\n\n"
-    if added:
-        text += "✅ Добавлен в беседы:\n" + "\n".join(f"• {x}" for x in added) + "\n"
     if via_link:
         text += (
-            "\n📨 Не удалось добавить напрямую. Ссылки-приглашения:\n"
+            "🔗 Ссылки-приглашения:\n"
             + "\n".join(links)
             + "\n"
         )
@@ -740,7 +731,7 @@ async def invite_user(message: Message):
     if missing:
         text += "\n⚠️ Беседы не найдены: " + ", ".join(missing) + "\n"
     text += (
-        "\n💡 Чтобы бот добавлял напрямую, он должен быть администратором "
-        "в целевых беседах."
+        "\n💡 Для работы ссылок бот должен быть администратором, "
+        "а в настройках беседы должно быть разрешено приглашение по ссылке."
     )
     await send_long(message, text)
