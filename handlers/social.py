@@ -324,6 +324,72 @@ async def add_chat_target(message: Message):
     )
 
 
+@bp.on.message(func=lambda m: command(m, "/conf_setlink"))
+async def set_chat_invite_link(message: Message):
+    """Сохраняет готовую ссылку-приглашение для беседы в БД."""
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
+        return
+
+    parts = message.text.split(maxsplit=2)
+    link = ""
+    target_name = None
+
+    if len(parts) == 2 and parts[1].strip().startswith(("http://", "https://", "vk.me/", "vk.com/")):
+        # /conf_setlink https://vk.me/join/... (для текущей беседы)
+        if not message.chat_id:
+            await message.answer("Использование в ЛС: /conf_setlink [название_беседы] [ссылка]")
+            return
+        link = parts[1].strip()
+    elif len(parts) >= 3:
+        # /conf_setlink Название https://vk.me/join/...
+        target_name = parts[1].strip()
+        link = parts[2].strip()
+    else:
+        await message.answer(
+            "Использование:\n"
+            "• Внутри нужной беседы: /conf_setlink [ссылка]\n"
+            "• Из любого места: /conf_setlink [название_беседы] [ссылка]"
+        )
+        return
+
+    if not link.startswith(("http://", "https://")):
+        link = "https://" + link
+
+    with get_db() as conn:
+        if target_name:
+            row = conn.execute(
+                "SELECT id, name FROM chat_targets WHERE LOWER(name)=LOWER(?)",
+                (target_name,),
+            ).fetchone()
+            if not row:
+                await message.answer(
+                    f"❌ Беседа «{target_name}» не найдена. Проверьте /conf_list"
+                )
+                return
+        else:
+            row = conn.execute(
+                "SELECT id, name FROM chat_targets WHERE chat_id=?",
+                (message.chat_id,),
+            ).fetchone()
+            if not row:
+                await message.answer(
+                    "❌ Эта беседа ещё не добавлена в список.\n"
+                    "Сначала выполните /conf_add [название] или /conf_link [главная]."
+                )
+                return
+
+        conn.execute(
+            "UPDATE chat_targets SET invite_link=? WHERE id=?",
+            (link, row[0]),
+        )
+
+    await message.answer(
+        f"✅ Ссылка для беседы «{row[1]}» сохранена!\n"
+        "Теперь при /invite бот будет выдавать её автоматически."
+    )
+
+
 @bp.on.message(func=lambda m: command(m, "/conf_rename"))
 async def rename_chat_target(message: Message):
     if not message.chat_id:
@@ -490,7 +556,8 @@ async def link_chat(message: Message):
 
     await message.answer(
         f"✅ Беседа привязана к главной «{real_name}».\n"
-        "Теперь здесь работают команды лидеров, следящих и инвайтов этой группы."
+        "Теперь здесь работают команды лидеров, следящих и инвайтов этой группы.\n"
+        "💡 Не забудьте привязать ссылку-приглашение командой: /conf_setlink [ссылка]"
     )
 
 
@@ -530,7 +597,7 @@ async def list_chat_targets(message: Message):
         return
     with get_db() as conn:
         targets = conn.execute(
-            "SELECT chat_id, name, COALESCE(group_chat_id, chat_id) AS gid "
+            "SELECT chat_id, name, COALESCE(group_chat_id, chat_id) AS gid, invite_link "
             "FROM chat_targets ORDER BY name"
         ).fetchall()
         links = conn.execute(
@@ -544,28 +611,31 @@ async def list_chat_targets(message: Message):
         return
 
     names = {r[0]: r[1] for r in targets}
+    link_status = {r[0]: ("🔗+" if r[3] else "🔗❌") for r in targets}
     child_to_main = {r[1]: r[0] for r in links}
     main_to_children = {}
     for main, child in links:
         main_to_children.setdefault(main, []).append(child)
 
-    text = "📨 СПИСОК БЕСЕД:\n\n"
+    text = "📨 СПИСОК БЕСЕД (🔗+ ссылка задана / 🔗❌ нет ссылки):\n\n"
     shown = set()
-    for chat_id, name, gid in targets:
+    for chat_id, name, gid, _inv in targets:
+        st = link_status.get(chat_id, "")
         if chat_id in child_to_main:
             main = child_to_main[chat_id]
             main_name = names.get(main, f"chat_id={main}")
-            text += f"🔗 {name} (ID: {chat_id}) → привязана к «{main_name}»\n"
+            text += f"{st} {name} (ID: {chat_id}) → привязана к «{main_name}»\n"
             shown.add(chat_id)
         elif chat_id in main_to_children or gid == chat_id:
-            text += f"👑 {name} (ID: {chat_id}) — ГЛАВНАЯ\n"
+            text += f"👑 {name} [{st}] (ID: {chat_id}) — ГЛАВНАЯ\n"
             for child in main_to_children.get(chat_id, []):
                 child_name = names.get(child, f"chat_id={child}")
-                text += f"    └ 🔗 {child_name} (ID: {child})\n"
+                cst = link_status.get(child, "")
+                text += f"    └ {cst} {child_name} (ID: {child})\n"
                 shown.add(child)
             shown.add(chat_id)
         else:
-            text += f"⚪ {name} (ID: {chat_id}) — независимая\n"
+            text += f"⚪ {name} [{st}] (ID: {chat_id}) — независимая\n"
             shown.add(chat_id)
 
     for main, children in main_to_children.items():
@@ -584,7 +654,18 @@ def _short_chat_id(chat_id: int) -> int:
 
 
 async def _get_invite_link(message: Message, chat_id: int):
-    peer_id = 2000000000 + chat_id
+    # 1. Сначала берём вручную сохранённую ссылку из БД
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT invite_link FROM chat_targets WHERE chat_id=?",
+            (chat_id,),
+        ).fetchone()
+        if row and row[0]:
+            return row[0]
+
+    # 2. Если вручную не задана — пробуем через API ВК (работает для бесед сообщества)
+    real_id = _short_chat_id(chat_id)
+    peer_id = 2000000000 + real_id
     for reset_val in (0, 1):
         try:
             res = await message.ctx_api.request(
@@ -599,10 +680,9 @@ async def _get_invite_link(message: Message, chat_id: int):
 
 
 async def _invite_to_chat(message: Message, chat_id: int, user_id: int, chat_name: str):
-    real_id = _short_chat_id(chat_id)
-    link = await _get_invite_link(message, real_id)
+    link = await _get_invite_link(message, chat_id)
     if not link:
-        return "failed", "ВК не разрешил получить ссылку (проверьте права бота и настройки беседы)", None
+        return "failed", "ссылка не задана (укажите через /conf_setlink)", None
     try:
         await message.ctx_api.messages.send(
             user_id=user_id,
@@ -730,8 +810,4 @@ async def invite_user(message: Message):
         text += "\n❌ Не удалось:\n" + "\n".join(f"• {x}" for x in failed) + "\n"
     if missing:
         text += "\n⚠️ Беседы не найдены: " + ", ".join(missing) + "\n"
-    text += (
-        "\n💡 Для работы ссылок бот должен быть администратором, "
-        "а в настройках беседы должно быть разрешено приглашение по ссылке."
-    )
     await send_long(message, text)
