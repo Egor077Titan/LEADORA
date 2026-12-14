@@ -525,6 +525,9 @@ async def unlink_chat(message: Message):
 
 @bp.on.message(func=lambda m: command(m, "/conf_list"))
 async def list_chat_targets(message: Message):
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
+        return
     with get_db() as conn:
         targets = conn.execute(
             "SELECT chat_id, name, COALESCE(group_chat_id, chat_id) AS gid "
@@ -582,18 +585,20 @@ def _short_chat_id(chat_id: int) -> int:
 
 async def _get_invite_link(message: Message, chat_id: int):
     peer_id = 2000000000 + chat_id
+    # Сначала пробуем получить актуальную ссылку без сброса (если включены многоразовые ссылки)
     try:
-        res = await message.ctx_api.messages.get_invite_link(peer_id=peer_id)
-        link = getattr(res, "link", None)
+        res = await message.ctx_api.messages.get_invite_link(
+            peer_id=peer_id, reset=False
+        )
+        link = getattr(res, "link", None) or (res.get("link") if isinstance(res, dict) else None)
         if link:
             return link
-        if isinstance(res, dict):
-            return res.get("link")
     except Exception:
         pass
+    # Если не вышло — запрашиваем со сбросом (генерирует свежую ссылку)
     try:
         res = await message.ctx_api.request(
-            "messages.getInviteLink", {"peer_id": peer_id}
+            "messages.getInviteLink", {"peer_id": peer_id, "reset": 1}
         )
         if isinstance(res, dict):
             return res.get("link")
