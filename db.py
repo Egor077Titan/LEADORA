@@ -32,7 +32,6 @@ def _migrate_servers(conn):
     if not cols:
         return
     if "group_chat_id" not in cols:
-        # На случай, если прошлая миграция оборвалась на середине.
         conn.execute("DROP TABLE IF EXISTS servers_old")
         conn.execute("ALTER TABLE servers RENAME TO servers_old")
         conn.execute(
@@ -58,14 +57,12 @@ def _migrate_servers(conn):
             "ON servers(COALESCE(group_chat_id, 0), LOWER(name))"
         )
     except sqlite3.Error:
-        # В старой базе могли быть дубликаты — не роняем бота из-за индекса.
         pass
 
 
 def _migrate_chat_links(conn):
     cols = _columns(conn, "chat_links")
     if cols and not {"main_chat_id", "linked_chat_id"}.issubset(cols):
-        # Несовместимая старая таблица — пересоздаём пустой.
         conn.execute("DROP TABLE chat_links")
         cols = set()
     if not cols:
@@ -176,7 +173,8 @@ def init_db():
                      (id INTEGER PRIMARY KEY AUTOINCREMENT,
                       name TEXT UNIQUE NOT NULL,
                       chat_id INTEGER NOT NULL,
-                      group_chat_id INTEGER)""")
+                      group_chat_id INTEGER,
+                      invite_link TEXT)""")
 
         # ---------- главная беседа -> дочерние ----------
         c.execute("""CREATE TABLE IF NOT EXISTS chat_links
@@ -198,9 +196,15 @@ def init_db():
             except sqlite3.Error:
                 pass
 
-        if "group_chat_id" not in _columns(conn, "chat_targets"):
+        ct_cols = _columns(conn, "chat_targets")
+        if "group_chat_id" not in ct_cols:
             try:
                 c.execute("ALTER TABLE chat_targets ADD COLUMN group_chat_id INTEGER")
+            except sqlite3.Error:
+                pass
+        if "invite_link" not in ct_cols:
+            try:
+                c.execute("ALTER TABLE chat_targets ADD COLUMN invite_link TEXT")
             except sqlite3.Error:
                 pass
 
@@ -229,7 +233,6 @@ def merge_group_data(conn, child_id: int, main_id: int):
     if not child_id or not main_id or child_id == main_id:
         return
 
-    # --- сервера ---
     servers = conn.execute(
         "SELECT id, name FROM servers WHERE group_chat_id=?", (child_id,)
     ).fetchall()
@@ -250,7 +253,6 @@ def merge_group_data(conn, child_id: int, main_id: int):
                 (main_id, sid),
             )
 
-    # --- фракции ---
     factions = conn.execute(
         "SELECT id, server_id, name FROM factions WHERE group_chat_id=?",
         (child_id,),
@@ -271,13 +273,11 @@ def merge_group_data(conn, child_id: int, main_id: int):
                 (main_id, fid),
             )
 
-    # --- вложенные беседы ---
     conn.execute(
         "UPDATE chat_targets SET group_chat_id=? WHERE group_chat_id=?",
         (main_id, child_id),
     )
 
-    # --- роли: при конфликте оставляем старший уровень ---
     roles = conn.execute(
         "SELECT user_id, role FROM roles WHERE chat_id=?", (child_id,)
     ).fetchall()
@@ -299,7 +299,6 @@ def merge_group_data(conn, child_id: int, main_id: int):
             )
     conn.execute("DELETE FROM roles WHERE chat_id=?", (child_id,))
 
-    # --- варны: суммируем (максимум 3) ---
     conn.execute(
         "INSERT INTO warns (user_id, chat_id, count) "
         "SELECT user_id, ?, count FROM warns WHERE chat_id=? "
@@ -309,7 +308,6 @@ def merge_group_data(conn, child_id: int, main_id: int):
     )
     conn.execute("DELETE FROM warns WHERE chat_id=?", (child_id,))
 
-    # --- ники/баны/муты: главная в приоритете ---
     conn.execute(
         "INSERT OR IGNORE INTO nicks (user_id, chat_id, nickname) "
         "SELECT user_id, ?, nickname FROM nicks WHERE chat_id=?",
@@ -330,4 +328,3 @@ def merge_group_data(conn, child_id: int, main_id: int):
         (main_id, child_id),
     )
     conn.execute("DELETE FROM mutes WHERE chat_id=?", (child_id,))
-
