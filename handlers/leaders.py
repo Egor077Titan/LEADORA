@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 
 from vkbottle.bot import Blueprint, Message
@@ -9,6 +10,7 @@ from handlers.common import (
     get_group_faction_ids,
     get_id_from_arg,
     get_mention,
+    get_owner_id,
     has_registered_chats,
     has_role,
     require_group,
@@ -32,7 +34,7 @@ def _find_server(name_or_id: str, group_chat_id):
         return None
     with get_db() as conn:
         if has_registered_chats():
-            cond = "COALESCE(group_chat_id, 0)=?"
+            cond = "(COALESCE(group_chat_id, 0)=? OR COALESCE(group_chat_id, 0)=0)"
             params = (group_chat_id or 0,)
         else:
             cond = "1=1"
@@ -49,6 +51,41 @@ def _find_server(name_or_id: str, group_chat_id):
                 (name_or_id, *params),
             ).fetchone()
     return dict(row) if row else None
+
+
+def _short_chat_id(chat_id: int) -> int:
+    return chat_id - 2000000000 if chat_id >= 2000000000 else chat_id
+
+
+def _group_chat_targets(group_chat_id):
+    """Все беседы группы (главная + привязанные)."""
+    with get_db() as conn:
+        if has_registered_chats() and group_chat_id:
+            rows = conn.execute(
+                "SELECT name, chat_id FROM chat_targets "
+                "WHERE COALESCE(group_chat_id, chat_id)=? OR chat_id=? ORDER BY id",
+                (group_chat_id, group_chat_id),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT name, chat_id FROM chat_targets ORDER BY id"
+            ).fetchall()
+    return [(r[0], r[1]) for r in rows]
+
+
+async def _kick_from_group(message: Message, user_id: int, group_chat_id):
+    """Кикает пользователя из всех бесед группы. Возвращает (kicked, failed)."""
+    kicked, failed = [], []
+    for chat_name, chat_id in _group_chat_targets(group_chat_id):
+        try:
+            await message.ctx_api.messages.remove_chat_user(
+                chat_id=_short_chat_id(chat_id), member_id=user_id
+            )
+            kicked.append(chat_name)
+        except Exception:
+            failed.append(chat_name)
+        await asyncio.sleep(0.4)
+    return kicked, failed
 
 
 # ============================================================
@@ -87,7 +124,7 @@ async def list_servers(message: Message):
         if has_registered_chats():
             rows = conn.execute(
                 "SELECT id, name FROM servers WHERE COALESCE(group_chat_id, 0)=? "
-                "ORDER BY id",
+                "OR COALESCE(group_chat_id, 0)=0 ORDER BY id",
                 (group_chat_id or 0,),
             ).fetchall()
         else:
@@ -250,7 +287,8 @@ async def list_factions(message: Message):
             rows = conn.execute(
                 "SELECT f.id, f.name, s.name, f.max_days "
                 "FROM factions f JOIN servers s ON s.id=f.server_id "
-                "WHERE COALESCE(f.group_chat_id, 0)=? ORDER BY f.id",
+                "WHERE COALESCE(f.group_chat_id, 0)=? OR COALESCE(f.group_chat_id, 0)=0 "
+                "ORDER BY f.id",
                 (group_chat_id or 0,),
             ).fetchall()
         else:
@@ -416,6 +454,7 @@ async def dismiss_leader(message: Message):
     faction, used = split_faction_prefix(rest, group_chat_id)
     reason = " ".join(rest[used:]).strip() or "Не указана"
     now = datetime.datetime.now().isoformat()
+    group_faction_ids = get_group_faction_ids(group_chat_id)
 
     with get_db() as conn:
         if faction:
@@ -424,15 +463,14 @@ async def dismiss_leader(message: Message):
                 (target_id, faction["id"]),
             ).fetchall()
         else:
-            faction_ids = get_group_faction_ids(group_chat_id)
-            if not faction_ids:
+            if not group_faction_ids:
                 await message.answer("❌ В этой группе нет фракций.")
                 return
-            placeholders = ",".join("?" * len(faction_ids))
+            placeholders = ",".join("?" * len(group_faction_ids))
             rows = conn.execute(
                 f"SELECT id FROM leaders WHERE user_id=? AND is_active=1 "
                 f"AND faction_id IN ({placeholders})",
-                (target_id, *faction_ids),
+                (target_id, *group_faction_ids),
             ).fetchall()
 
         if not rows:
@@ -452,6 +490,19 @@ async def dismiss_leader(message: Message):
         f"✅ {name} снят с должности{where}. Снято позиций: {len(ids)}.\n"
         f"📝 Причина: {reason}"
     )
+
+    # ИСПРАВЛЕНО: кикаем всегда (как в старой версии), без проверок на OWNER_ID и остаток ролей
+    kicked, failed = await _kick_from_group(message, target_id, group_chat_id)
+    report = ""
+    if kicked:
+        report += "👢 Кикнут из бесед: " + ", ".join(kicked) + "\n"
+    if failed:
+        report += (
+            "⚠️ Не удалось кикнуть из: " + ", ".join(failed)
+            + " (бот не админ в беседе или пользователь — создатель беседы)."
+        )
+    if report:
+        await message.answer(report)
 
 
 @bp.on.message(func=lambda m: command(m, "/dismissall"))
@@ -481,7 +532,7 @@ async def dismiss_all(message: Message):
             return
         placeholders = ",".join("?" * len(faction_ids))
         rows = conn.execute(
-            f"SELECT id FROM leaders WHERE is_active=1 "
+            f"SELECT id, user_id FROM leaders WHERE is_active=1 "
             f"AND faction_id IN ({placeholders})",
             (*faction_ids,),
         ).fetchall()
@@ -489,6 +540,7 @@ async def dismiss_all(message: Message):
             await message.answer("ℹ️ Нет активных лидеров/замов для снятия.")
             return
         ids = [r[0] for r in rows]
+        user_ids = list({r[1] for r in rows})
         placeholders = ",".join("?" * len(ids))
         conn.execute(
             f"UPDATE leaders SET is_active=0, removed_at=? WHERE id IN ({placeholders})",
@@ -499,6 +551,26 @@ async def dismiss_all(message: Message):
         f"✅ Сняты все должности ({place}). Всего снято: {len(ids)}.\n"
         f"📝 Причина: {reason}"
     )
+
+    # ИСПРАВЛЕНО: кикаем всех снятых из бесед группы
+    kicked_total, failed_total = [], []
+    for uid in user_ids:
+        k, f = await _kick_from_group(message, uid, group_chat_id)
+        kicked_total.extend(k)
+        failed_total.extend(f)
+        await asyncio.sleep(0.4)
+
+    report = ""
+    if kicked_total:
+        report += "👢 Кикнуты из бесед (успешно).\n"
+    if failed_total:
+        report += (
+            "⚠️ Не удалось кикнуть из части бесед: "
+            + ", ".join(sorted(set(failed_total)))
+            + " (бот не админ в этих беседах)."
+        )
+    if report:
+        await message.answer(report)
 
 
 @bp.on.message(func=lambda m: command(m, "/leaders"))
@@ -512,7 +584,7 @@ async def list_leaders(message: Message):
                 "SELECT l.user_id, l.rank, f.name, s.name "
                 "FROM leaders l JOIN factions f ON f.id=l.faction_id "
                 "JOIN servers s ON s.id=f.server_id "
-                "WHERE l.is_active=1 AND COALESCE(f.group_chat_id, 0)=? "
+                "WHERE l.is_active=1 AND (COALESCE(f.group_chat_id, 0)=? OR COALESCE(f.group_chat_id, 0)=0) "
                 "ORDER BY f.id, l.rank",
                 (group_chat_id or 0,),
             ).fetchall()
@@ -550,7 +622,7 @@ async def list_zams(message: Message):
                 "FROM leaders l JOIN factions f ON f.id=l.faction_id "
                 "JOIN servers s ON s.id=f.server_id "
                 "WHERE l.is_active=1 AND l.rank='deputy' "
-                "AND COALESCE(f.group_chat_id, 0)=? ORDER BY f.id",
+                "AND (COALESCE(f.group_chat_id, 0)=? OR COALESCE(f.group_chat_id, 0)=0) ORDER BY f.id",
                 (group_chat_id or 0,),
             ).fetchall()
         else:
@@ -722,7 +794,7 @@ async def card_handler(message: Message):
 async def _send_card(message: Message, user_id: int, group_chat_id):
     with get_db() as conn:
         if has_registered_chats():
-            cond = "COALESCE(f.group_chat_id, 0)=?"
+            cond = "(COALESCE(f.group_chat_id, 0)=? OR COALESCE(f.group_chat_id, 0)=0)"
             params = (group_chat_id or 0,)
         else:
             cond = "1=1"
