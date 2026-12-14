@@ -230,15 +230,15 @@ async def remove_server(message: Message):
 
 
 # ============================================================
-#  Фракции (доступ 1+)
+#  Фракции (только владелец)
 # ============================================================
 @bp.on.message(func=lambda m: command(m, "/faction_add"))
 async def add_faction(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 1):
-        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     parts = message.text.split()
     if len(parts) < 3:
@@ -286,6 +286,9 @@ async def list_factions(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
+        return
     with get_db() as conn:
         if has_registered_chats():
             rows = conn.execute(
@@ -314,8 +317,8 @@ async def remove_faction(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
-    if not await has_role(message, 1):
-        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     parts = message.text.split()
     if len(parts) < 2:
