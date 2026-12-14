@@ -13,6 +13,7 @@ from handlers.common import (
     get_mention,
     has_registered_chats,
     has_role,
+    is_owner,
     require_group,
     send_long,
     split_faction_prefix,
@@ -244,19 +245,15 @@ async def list_watchers(message: Message):
 
 
 # ============================================================
-#  Главная беседа и привязки
+#  Главная беседа и привязки (только владелец)
 # ============================================================
 @bp.on.message(func=lambda m: command(m, "/conf_add"))
 async def add_chat_target(message: Message):
     if not message.chat_id:
         await message.answer("❌ Эту команду нужно писать в самой беседе, а не в ЛС.")
         return
-    if not await has_role(message, 2, allow_watcher=False):
-        await message.answer(
-            "❌ У вас нет прав (нужен уровень 2+).\n"
-            "Права есть у владельца бота, администратора/создателя беседы.\n"
-            "Если OWNER_ID не задан — создатель беседы может выполнить /claim."
-        )
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     if get_effective_chat_id(message.chat_id) != message.chat_id:
         await message.answer(
@@ -332,8 +329,8 @@ async def rename_chat_target(message: Message):
     if not message.chat_id:
         await message.answer("❌ Только в беседе.")
         return
-    if not await has_role(message, 2, allow_watcher=False):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2 or not parts[1].strip():
@@ -361,8 +358,8 @@ async def rename_chat_target(message: Message):
 
 @bp.on.message(func=lambda m: command(m, "/conf_remove"))
 async def remove_chat_target(message: Message):
-    if not await has_role(message, 2, allow_watcher=False):
-        await message.answer("❌ Удалять беседы может только владелец/администратор группы.")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2:
@@ -399,8 +396,8 @@ async def link_chat(message: Message):
     if not message.chat_id:
         await message.answer("❌ Эту команду нужно писать в дочерней беседе.")
         return
-    if not await has_role(message, 2, allow_watcher=False):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
 
     parts = message.text.split(maxsplit=1)
@@ -502,8 +499,8 @@ async def unlink_chat(message: Message):
     if not message.chat_id:
         await message.answer("❌ Только в беседе.")
         return
-    if not await has_role(message, 2, allow_watcher=False):
-        await message.answer("❌ У вас нет прав (нужен уровень 2+).")
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
         return
     with get_db() as conn:
         row = conn.execute(
