@@ -465,7 +465,6 @@ async def info_handler(message: Message):
 #  Ники
 # ============================================================
 async def _nick_target(message: Message, arg_text: str):
-    """Возвращает (target_id, ник). Поддерживает @user, ссылку, ID, ответ."""
     tokens = arg_text.split(maxsplit=1)
     if tokens:
         uid = await get_id_from_arg(message, tokens[0])
@@ -483,8 +482,8 @@ async def _nick_target(message: Message, arg_text: str):
 
 @bp.on.message(func=lambda m: command(m, "/snick"))
 async def snick_handler(message: Message):
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав.")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
     parts = message.text.split(maxsplit=1)
     arg_text = parts[1] if len(parts) > 1 else ""
@@ -509,8 +508,8 @@ async def snick_handler(message: Message):
 
 @bp.on.message(func=lambda m: command(m, "/rnick"))
 async def rnick_handler(message: Message):
-    if not await has_role(message, 2):
-        await message.answer("❌ У вас нет прав.")
+    if not await has_role(message, 1):
+        await message.answer("❌ У вас нет прав (нужен уровень 1+).")
         return
     parts = message.text.split()
     target_id = resolve_reply_target(message)
@@ -596,7 +595,6 @@ async def setrole_handler(message: Message):
                 break
     else:
         if len(tokens) == 1 and tokens[0] in ("0", "1", "2"):
-            # /setrole 2 — выдать себе (только если права уже есть)
             target_id = message.from_id
             level = int(tokens[0])
         elif len(tokens) >= 2:
