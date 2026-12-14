@@ -585,17 +585,6 @@ def _short_chat_id(chat_id: int) -> int:
 
 async def _get_invite_link(message: Message, chat_id: int):
     peer_id = 2000000000 + chat_id
-    # Сначала пробуем получить актуальную ссылку без сброса (если включены многоразовые ссылки)
-    try:
-        res = await message.ctx_api.messages.get_invite_link(
-            peer_id=peer_id, reset=False
-        )
-        link = getattr(res, "link", None) or (res.get("link") if isinstance(res, dict) else None)
-        if link:
-            return link
-    except Exception:
-        pass
-    # Если не вышло — запрашиваем со сбросом (генерирует свежую ссылку)
     try:
         res = await message.ctx_api.request(
             "messages.getInviteLink", {"peer_id": peer_id, "reset": 1}
