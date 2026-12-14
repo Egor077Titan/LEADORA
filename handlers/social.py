@@ -219,8 +219,9 @@ async def list_watchers(message: Message):
             rows = conn.execute(
                 "SELECT w.user_id, f.name, f.id "
                 "FROM watchers w JOIN factions f ON f.id = w.faction_id "
-                "WHERE f.group_chat_id=? ORDER BY f.id, w.user_id",
-                (group_chat_id,),
+                "WHERE COALESCE(f.group_chat_id, 0)=? OR COALESCE(f.group_chat_id, 0)=0 "
+                "ORDER BY f.id, w.user_id",
+                (group_chat_id or 0,),
             ).fetchall()
         else:
             rows = conn.execute(
@@ -272,22 +273,29 @@ async def add_chat_target(message: Message):
     try:
         with get_db() as conn:
             existing = conn.execute(
-                "SELECT id, name FROM chat_targets WHERE chat_id=?",
+                "SELECT id, name, COALESCE(group_chat_id, chat_id) FROM chat_targets WHERE chat_id=?",
                 (message.chat_id,),
             ).fetchone()
             if existing:
-                if name != existing[1]:
+                old_gid = existing[2]
+                conn.execute(
+                    "UPDATE chat_targets SET name=?, group_chat_id=? WHERE id=?",
+                    (name, message.chat_id, existing[0]),
+                )
+                if old_gid != message.chat_id:
                     conn.execute(
-                        "UPDATE chat_targets SET name=? WHERE id=?",
-                        (name, existing[0]),
+                        "UPDATE servers SET group_chat_id=? WHERE COALESCE(group_chat_id, 0)=?",
+                        (message.chat_id, old_gid),
                     )
-                    await message.answer(
-                        f"✅ Название беседы изменено: «{existing[1]}» → «{name}»."
+                    conn.execute(
+                        "UPDATE factions SET group_chat_id=? WHERE COALESCE(group_chat_id, 0)=?",
+                        (message.chat_id, old_gid),
                     )
-                else:
-                    await message.answer(
-                        f"ℹ️ Эта беседа уже зарегистрирована как «{name}»."
+                    conn.execute(
+                        "UPDATE chat_targets SET group_chat_id=? WHERE COALESCE(group_chat_id, chat_id)=? AND chat_id<>?",
+                        (message.chat_id, old_gid, message.chat_id),
                     )
+                await message.answer(f"✅ Беседа зарегистрирована как главная: «{name}».")
                 return
 
             was_empty = conn.execute(
@@ -376,7 +384,6 @@ async def remove_chat_target(message: Message):
             "DELETE FROM chat_links WHERE main_chat_id=? OR linked_chat_id=?",
             (chat_id, chat_id),
         )
-        # Дочерние беседы становятся независимыми.
         conn.execute(
             "UPDATE chat_targets SET group_chat_id=chat_id "
             "WHERE group_chat_id=? AND chat_id<>?",
@@ -454,7 +461,6 @@ async def link_chat(message: Message):
             )
             return
 
-        # Автоматически регистрируем дочернюю беседу, чтобы она была видна в /conf_list.
         child = conn.execute(
             "SELECT id, name FROM chat_targets WHERE chat_id=?",
             (message.chat_id,),
@@ -654,8 +660,8 @@ async def invite_user(message: Message):
         if has_registered_chats():
             targets = conn.execute(
                 "SELECT name, chat_id FROM chat_targets "
-                "WHERE COALESCE(group_chat_id, chat_id)=? ORDER BY name",
-                (group_chat_id,),
+                "WHERE COALESCE(group_chat_id, chat_id)=? OR chat_id=? ORDER BY name",
+                (group_chat_id, group_chat_id),
             ).fetchall()
         else:
             targets = conn.execute(
@@ -672,7 +678,6 @@ async def invite_user(message: Message):
     available = {row[0].lower(): (row[0], row[1]) for row in targets}
 
     if not names:
-        # По умолчанию приглашаем в текущую беседу (если она зарегистрирована).
         current = None
         for row in targets:
             if row[1] == message.chat_id:
