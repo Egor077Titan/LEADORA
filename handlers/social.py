@@ -114,11 +114,9 @@ async def rem_chat_target(message: Message):
     name = " ".join(args)
     
     with get_db() as conn:
-        # Находим ID беседы, чтобы почистить связи
         row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (name,)).fetchone()
         if row:
             cid = row[0]
-            # Удаляем беседу и все её связи (чтобы не было KeyError)
             conn.execute("DELETE FROM chat_targets WHERE chat_id=?", (cid,))
             conn.execute("DELETE FROM chat_links WHERE main_chat_id=? OR linked_chat_id=?", (cid, cid))
             await message.answer(f"✅ Беседа «{name}» и её привязки удалены из базы.")
@@ -158,6 +156,10 @@ async def list_chat_targets(message: Message):
     if message.from_id != OWNER_ID: return await message.answer("Только Владелец может смотреть список.")
     
     with get_db() as conn:
+        # ОЧИСТКА МЕРТВЫХ СВЯЗЕЙ (защита от "Удаленная беседа")
+        conn.execute("DELETE FROM chat_links WHERE main_chat_id NOT IN (SELECT chat_id FROM chat_targets)")
+        conn.execute("DELETE FROM chat_links WHERE linked_chat_id NOT IN (SELECT chat_id FROM chat_targets)")
+
         all_chats = conn.execute("SELECT chat_id, name FROM chat_targets ORDER BY name").fetchall()
         if not all_chats: return await message.answer("В базе вообще нет сохраненных бесед.")
         
@@ -171,7 +173,6 @@ async def list_chat_targets(message: Message):
                 main_name = names_dict.get(links[chat_id], "Неизвестная беседа")
                 text += f"🔗 {name} (ID: {chat_id}) -> привязана к «{main_name}»\n"
             else:
-                # Безопасное извлечение (чтобы не было KeyError, если беседа удалена)
                 children = [names_dict.get(cid, "Удаленная беседа") for cid, mid in links.items() if mid == chat_id]
                 if children:
                     text += f"👑 {name} (ID: {chat_id}) — ГЛАВНАЯ\n"
@@ -188,11 +189,13 @@ async def invite_user(message: Message):
     parts = message.text.split()
     args = parts[1:]
     
-    if not message.reply_message and (not args or args[0].startswith("Курлика")):
+    if not message.reply_message and not args:
         return await message.answer("❌ Вы не указали пользователя!\nОтветьте на сообщение человека или напишите: /invite @id123 [Фракция]")
 
-    target_id = message.reply_message.from_id if message.reply_message else (await get_id_from_arg(message, args[0]) if args else 0)
-    if not target_id: return await message.answer("❌ Пользователь не найден. Используйте ответ на сообщение.")
+    target_id = message.reply_message.from_id if message.reply_message else await get_id_from_arg(message, args[0])
+    if not target_id: 
+        return await message.answer("❌ Пользователь не найден. Если это ссылка, проверьте её правильность, или просто ответьте на сообщение человека.")
+        
     if not message.reply_message: args = args[1:]
     
     if not args: return await message.answer("Укажите название беседы или название фракции.")
@@ -216,7 +219,8 @@ async def invite_user(message: Message):
             row = conn.execute("SELECT chat_id FROM chat_targets WHERE name=?", (query,)).fetchone()
             if row: chat_id = row[0]
 
-    if not chat_id: return await message.answer(f"❌ Беседа или фракция «{query}» не найдены в базе.")
+    if not chat_id: 
+        return await message.answer(f"❌ Беседа или фракция «{query}» не найдены.\nУбедитесь, что вы сделали /conf_add в этой беседе или создали фракцию с таким названием.")
 
     peer_id = 2000000000 + chat_id
     try:
