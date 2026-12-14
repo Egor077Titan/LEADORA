@@ -35,6 +35,11 @@ def get_owner_id() -> int:
         return 0
 
 
+def is_owner(message: Message) -> bool:
+    owner = get_owner_id()
+    return bool(owner and message.from_id == owner)
+
+
 def get_effective_chat_id(chat_id):
     """Для дочерней беседы возвращает ID главной. Для остальных — свой ID."""
     if not chat_id:
@@ -245,7 +250,7 @@ async def get_id_from_arg(message: Message, arg: str) -> int:
 
     arg = arg.replace("https://", "").replace("http://", "")
     lower = arg.lower()
-    for prefix in ("m.vk.com/", "www.vk.com/", "vk.com/", "vk.me/"):
+    for prefix in ("https://vk.com", "https://vk.com", "https://vk.com", "vk.me/"):
         if lower.startswith(prefix):
             arg = arg[len(prefix):]
             break
@@ -258,7 +263,7 @@ async def get_id_from_arg(message: Message, arg: str) -> int:
     if arg.isdigit():
         return int(arg)
 
-    # Короткое имя: vk.com/durov или просто durov
+    # Короткое имя: https://vk.com или просто durov
     try:
         res = await message.ctx_api.utils.resolve_screen_name(screen_name=arg)
         if res and res.type == "user":
@@ -319,282 +324,3 @@ async def split_target(message: Message, tokens):
         if uid:
             target = uid
             rest = tokens[1:]
-    if not target:
-        target = resolve_reply_target(message)
-    return target, rest
-
-
-# ============================================================
-#  Роли и группы
-# ============================================================
-async def has_role(message: Message, required_level: int, allow_watcher: bool = True) -> bool:
-    if not message.from_id:
-        return False
-
-    owner = get_owner_id()
-    if owner and message.from_id == owner:
-        return True
-
-    chat_id = get_effective_chat_id(message.chat_id)
-    if chat_id:
-        try:
-            with get_db() as conn:
-                row = conn.execute(
-                    "SELECT role FROM roles WHERE user_id=? AND chat_id=?",
-                    (message.from_id, chat_id),
-                ).fetchone()
-                if row and row[0] >= required_level:
-                    return True
-        except Exception:
-            pass
-
-    if allow_watcher and required_level <= 1:
-        try:
-            with get_db() as conn:
-                if has_registered_chats():
-                    row = conn.execute(
-                        "SELECT 1 FROM watchers w "
-                        "JOIN factions f ON f.id = w.faction_id "
-                        "WHERE w.user_id=? AND f.group_chat_id=? LIMIT 1",
-                        (message.from_id, chat_id),
-                    ).fetchone()
-                else:
-                    row = conn.execute(
-                        "SELECT 1 FROM watchers WHERE user_id=? LIMIT 1",
-                        (message.from_id,),
-                    ).fetchone()
-                if row:
-                    return True
-        except Exception:
-            pass
-
-    if await is_chat_admin(message):
-        return True
-    return False
-
-
-def get_group_faction_ids(group_chat_id):
-    with get_db() as conn:
-        if has_registered_chats():
-            rows = conn.execute(
-                "SELECT id FROM factions WHERE group_chat_id=?",
-                (group_chat_id,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT id FROM factions WHERE group_chat_id IS NULL"
-            ).fetchall()
-    return [r[0] for r in rows]
-
-
-def resolve_faction(name_or_id: str, group_chat_id=None):
-    if not name_or_id:
-        return None
-    name_or_id = str(name_or_id).strip()
-    if has_registered_chats():
-        group_cond = "f.group_chat_id=?"
-        params = (group_chat_id,)
-    else:
-        group_cond = "f.group_chat_id IS NULL"
-        params = ()
-    with get_db() as conn:
-        if name_or_id.isdigit():
-            row = conn.execute(
-                "SELECT f.id, f.name, s.name, f.max_days, f.server_id, f.group_chat_id "
-                "FROM factions f JOIN servers s ON s.id=f.server_id "
-                f"WHERE f.id=? AND {group_cond}",
-                (int(name_or_id), *params),
-            ).fetchone()
-        else:
-            row = conn.execute(
-                "SELECT f.id, f.name, s.name, f.max_days, f.server_id, f.group_chat_id "
-                "FROM factions f JOIN servers s ON s.id=f.server_id "
-                f"WHERE LOWER(f.name)=LOWER(?) AND {group_cond}",
-                (name_or_id, *params),
-            ).fetchone()
-        if not row:
-            return None
-        return {
-            "id": row[0],
-            "name": row[1],
-            "server": row[2],
-            "max_days": row[3],
-            "server_id": row[4],
-            "group_chat_id": row[5],
-        }
-
-
-def split_faction_prefix(tokens, group_chat_id):
-    """Ищет самое длинное название фракции в начале токенов."""
-    tokens = list(tokens or [])
-    for i in range(len(tokens), 0, -1):
-        faction = resolve_faction(" ".join(tokens[:i]), group_chat_id)
-        if faction:
-            return faction, i
-    return None, 0
-
-
-# ============================================================
-#  Баны (глобальный фильтр)
-# ============================================================
-async def check_ban(user_id: int, chat_id: int) -> bool:
-    chat_id = get_effective_chat_id(chat_id)
-    try:
-        with get_db() as conn:
-            row = conn.execute(
-                "SELECT reason, end_time FROM bans WHERE user_id=? AND chat_id=?",
-                (user_id, chat_id),
-            ).fetchone()
-            if not row:
-                return False
-            _reason, end_time = row
-            if end_time and datetime.datetime.now() > datetime.datetime.fromisoformat(end_time):
-                conn.execute(
-                    "DELETE FROM bans WHERE user_id=? AND chat_id=?",
-                    (user_id, chat_id),
-                )
-                return False
-            return True
-    except Exception:
-        pass
-    return False
-
-
-def check_mute(user_id: int, chat_id: int) -> bool:
-    """Мут реализован через авто-кик: ВК больше не даёт ботам ограничивать чат."""
-    chat_id = get_effective_chat_id(chat_id)
-    try:
-        with get_db() as conn:
-            row = conn.execute(
-                "SELECT until FROM mutes WHERE user_id=? AND chat_id=?",
-                (user_id, chat_id),
-            ).fetchone()
-            if not row:
-                return False
-            until = row[0]
-            if until and datetime.datetime.now() > datetime.datetime.fromisoformat(until):
-                conn.execute(
-                    "DELETE FROM mutes WHERE user_id=? AND chat_id=?",
-                    (user_id, chat_id),
-                )
-                return False
-            return True
-    except Exception:
-        pass
-    return False
-
-
-# ============================================================
-#  Базовые команды
-# ============================================================
-@bp.on.message(func=lambda m: command(m, "/start"))
-async def start_handler(message: Message):
-    await message.answer(
-        "Привет! Я бот-менеджер фракций.\n"
-        "Напиши /help — список команд.\n\n"
-        "Первый запуск:\n"
-        "1) /claim — закрепить владельца (создатель беседы)\n"
-        "2) /conf_add [название] — сделать эту беседу главной\n"
-        "3) в остальных беседах: /conf_link [название главной]"
-    )
-
-
-@bp.on.message(func=lambda m: command(m, "/claim"))
-async def claim_owner(message: Message):
-    if get_owner_id():
-        await message.answer("ℹ️ Владелец бота уже настроен.")
-        return
-    if not message.chat_id:
-        await message.answer("Эту команду нужно выполнять в беседе.")
-        return
-    members = await _get_members(message)
-    if not members:
-        await message.answer(
-            "❌ Не удалось получить список участников беседы.\n"
-            "Выдайте боту права администратора в этой беседе "
-            "или укажите OWNER_ID в переменных bothost."
-        )
-        return
-    me = next(
-        (
-            m
-            for m in members
-            if getattr(m, "member_id", None) == message.from_id
-        ),
-        None,
-    )
-    if not me or not getattr(me, "is_owner", False):
-        await message.answer(
-            "❌ Закрепить владельца может только создатель этой беседы."
-        )
-        return
-    set_setting("owner_id", message.from_id)
-    name = await get_mention(message, message.from_id, message.chat_id)
-    await message.answer(f"✅ Владелец бота закреплён: {name}")
-
-
-@bp.on.message(func=lambda m: command(m, "/help"))
-async def help_handler(message: Message):
-    text = (
-        "🛡️ МОДЕРАЦИЯ БЕСЕДЫ:\n"
-        "/ban [@user|ответ|пересылка] [мин] [причина]\n"
-        "/unban [@user|ответ]\n"
-        "/banlist\n"
-        "/kick [@user|ответ] [причина]\n"
-        "/warn [причина] (ответ/пересылка)\n"
-        "/unwarn (ответ/пересылка)\n"
-        "/mute [@user|ответ] [мин] [причина]\n"
-        "/unmute [@user|ответ]\n"
-        "/del (ответ)\n"
-        "/clear [кол-во]\n"
-        "/info [@user|ответ]\n"
-        "/setrole [@user|ответ] [0/1/2]\n"
-        "/staff — стафф беседы\n"
-        "/staffclear — снять роли со всех\n\n"
-        "🏷️ НИКИ:\n"
-        "/snick [@user|ответ] [ник]\n"
-        "/rnick [@user|ответ]\n"
-        "/getnick [@user|ответ]\n"
-        "/nlist\n\n"
-        "🌍 СЕРВЕРЫ:\n"
-        "/server_add [название]\n"
-        "/server_list\n"
-        "/server_rename [id|название] [новое название]\n"
-        "/server_remove [id|название] confirm\n\n"
-        "⭐ ФРАКЦИИ:\n"
-        "/faction_add [сервер] [название] [макс_дней]\n"
-        "/faction_list\n"
-        "/faction_remove [id|название] confirm\n\n"
-        "🅰️ ЛИДЕРЫ И ЗАМЫ:\n"
-        "/appoint [@user|ответ] [фракция] [leader|deputy] [тип]\n"
-        "/dismiss [@user|ответ] [фракция] [причина]\n"
-        "/dismissall [фракция] [причина]\n"
-        "/leaders\n"
-        "/zams\n"
-        "/card [@user|ответ]\n"
-        "/inactive [@user|ответ] [да|нет]\n"
-        "/rep [@user|ответ] [+N|-N]\n\n"
-        "‼️ НАКАЗАНИЯ ЛИДЕРАМ:\n"
-        "/reprimand [@user|ответ] [причина]\n"
-        "/notice [@user|ответ] [причина]\n"
-        "/unreprimand [@user|ответ]\n"
-        "/unnotice [@user|ответ]\n\n"
-        "👁️ СЛЕДЯЩИЕ:\n"
-        "/watcher_add [@user|ответ] [фракция]\n"
-        "/watcher_remove [@user|ответ] [фракция]\n"
-        "/watchers\n\n"
-        "📨 БЕСЕДЫ И ИНВАЙТЫ:\n"
-        "/conf_add [название] — сделать эту беседу главной\n"
-        "/conf_rename [новое название]\n"
-        "/conf_remove [название]\n"
-        "/conf_link [название главной] — привязать эту беседу\n"
-        "/conf_unlink — отвязать эту беседу\n"
-        "/conf_list — дерево бесед\n"
-        "/invite [@user|ответ|пересылка] [беседа1] [беседа2] ...\n"
-        "/invite [@user] all — во все беседы группы\n\n"
-        "ℹ️ ОБЩЕЕ:\n"
-        "/claim — закрепить владельца бота (создатель беседы)\n\n"
-        "💡 Вместо @user можно указать: id123, 123, vk.com/id123, "
-        "vk.com/короткое_имя, ответ на сообщение или пересланное сообщение."
-    )
-    await send_long(message, text)
