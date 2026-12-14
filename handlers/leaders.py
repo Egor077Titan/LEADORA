@@ -121,6 +121,9 @@ async def list_servers(message: Message):
     group_chat_id, ok = await require_group(message)
     if not ok:
         return
+    if not is_owner(message):
+        await message.answer("❌ Эта команда доступна только владельцу бота.")
+        return
     with get_db() as conn:
         if has_registered_chats():
             rows = conn.execute(
