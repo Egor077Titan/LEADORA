@@ -260,7 +260,8 @@ def init_db():
                       uploaded_at TEXT NOT NULL,
                       reviewed_by INTEGER,
                       reviewed_at TEXT,
-                      rep_awarded INTEGER DEFAULT 0)""")
+                      rep_awarded INTEGER DEFAULT 0,
+                      batch_id TEXT)""")
         c.execute("""CREATE TABLE IF NOT EXISTS panel_audit
                      (id INTEGER PRIMARY KEY AUTOINCREMENT,
                       user_id INTEGER,
@@ -314,6 +315,19 @@ def init_db():
                 c.execute("ALTER TABLE leaders ADD COLUMN inactive_until TEXT")
             except sqlite3.Error:
                 pass
+
+        skin_cols = _columns(conn, "skins")
+        if "batch_id" not in skin_cols:
+            try:
+                c.execute("ALTER TABLE skins ADD COLUMN batch_id TEXT")
+            except sqlite3.Error:
+                pass
+        try:
+            c.execute(
+                "CREATE INDEX IF NOT EXISTS idx_skins_batch ON skins(batch_id)"
+            )
+        except sqlite3.Error:
+            pass
 
 
 def get_setting(key: str, default=None):
