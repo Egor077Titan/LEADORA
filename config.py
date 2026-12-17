@@ -61,10 +61,6 @@ PANEL_ADMIN_IDS = {
 SESSION_TTL_DAYS = _int_env("SESSION_TTL_DAYS", 7)
 LOGIN_CODE_TTL_MIN = _int_env("LOGIN_CODE_TTL_MIN", 10)
 
-# Если ВК не даёт боту написать пользователю первым, можно показать код прямо
-# в беседе (менее безопасно: код увидят участники). По умолчанию выключено.
-PANEL_CODE_IN_CHAT = _bool_env("PANEL_CODE_IN_CHAT", False)
-
 # Репутация за одобренный скин и лимит размера файла
 SKIN_REP_REWARD = _int_env("SKIN_REP_REWARD", 5)
 SKIN_MAX_MB = _int_env("SKIN_MAX_MB", 10)
