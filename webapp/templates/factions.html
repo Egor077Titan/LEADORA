@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Фракции · LEADORA Panel{% endblock %}
+{% block content %}
+<h1>Фракции</h1>
+<p class="subtitle">Фракции группы «{{ group_name }}» на общих серверах бота.</p>
+
+<div class="panel">
+  <h2>Создать фракцию</h2>
+  <form method="post" action="/factions/create" class="form-row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field grow">
+      <label>Сервер</label>
+      <select name="server_id" required>
+        <option value="">Выберите сервер</option>
+        {% for s in servers %}
+        <option value="{{ s.id }}">#{{ s.id }} — {{ s.name }}{% if not s.linked %} (не привязан){% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field grow">
+      <label>Название фракции</label>
+      <input type="text" name="name" placeholder="Например, Мэрия" maxlength="100" required>
+    </div>
+    <div class="field">
+      <label>Макс. срок (дней)</label>
+      <input type="number" name="max_days" value="30" min="0" step="1" style="width:110px">
+    </div>
+    <button class="btn primary" type="submit">Создать</button>
+  </form>
+  <p class="small muted" style="margin:10px 0 0">0 дней — срок на лидерке не ограничен. Фракция сразу появится в боте в /faction_list.</p>
+</div>
+
+<div class="panel">
+  <h2>Список фракций</h2>
+  {% if factions %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Фракция</th><th>Сервер</th><th>Лидеров</th><th>Замов</th><th>Скинов на проверке</th><th>Макс. срок</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for f in factions %}
+        <tr>
+          <td class="muted">#{{ f.id }}</td>
+          <td><b>{{ f.name }}</b></td>
+          <td>{{ f.server_name }}</td>
+          <td>{{ f.leaders_count }}</td>
+          <td>{{ f.deputies_count }}</td>
+          <td>{% if f.pending_skins %}<span class="badge warn">{{ f.pending_skins }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+          <td>
+            <form class="inline-form" method="post" action="/factions/update" style="margin:0">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="faction_id" value="{{ f.id }}">
+              <input type="number" name="max_days" value="{{ f.max_days }}" min="0" step="1" style="width:80px">
+              <button class="btn sm" type="submit">Сохранить</button>
+            </form>
+          </td>
+          <td>
+            <form method="post" action="/factions/delete" style="margin:0"
+                  onsubmit="return confirm('Удалить фракцию? Будут удалены все её должности, наказания, следящие и скины. Действие необратимо.');">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="faction_id" value="{{ f.id }}">
+              <button class="btn sm danger" type="submit">Удалить</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">В этой группе пока нет фракций. Создайте первую выше.</div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Следящие · LEADORA Panel{% endblock %}
+{% block content %}
+<h1>Следящие</h1>
+<p class="subtitle">Следящие за фракциями группы «{{ group_name }}».</p>
+
+{% if access.can_manage_watchers %}
+<div class="panel">
+  <h2>Добавить следящего</h2>
+  <form method="post" action="/supervisors/add" class="form-row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field grow">
+      <label>Пользователь ВК (ID, id123, ссылка или короткое имя)</label>
+      <input type="text" name="user" placeholder="id123 или https://vk.com/id123" required>
+    </div>
+    <div class="field grow">
+      <label>Фракция</label>
+      <select name="faction_id" required>
+        <option value="">Выберите фракцию</option>
+        {% for f in factions %}
+        <option value="{{ f.id }}">{{ f.name }} ({{ f.server_name }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn primary" type="submit">Добавить</button>
+  </form>
+  {% if not factions %}
+  <p class="small muted" style="margin:10px 0 0">Во фракциях этой группы пока нет — сначала создайте фракцию.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2>Список следящих</h2>
+  {% if watchers %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Пользователь</th><th>Фракция</th><th>Сервер</th><th>Добавил</th><th>Когда</th>{% if access.can_manage_watchers %}<th></th>{% endif %}</tr>
+      </thead>
+      <tbody>
+        {% for w in watchers %}
+        <tr>
+          <td>
+            <div><b>{{ w.user_name }}</b></div>
+            <div class="small muted">id{{ w.user_id }}</div>
+          </td>
+          <td>{{ w.faction_name }}</td>
+          <td class="muted">{{ w.server_name }}</td>
+          <td>{{ w.added_by_name }}</td>
+          <td class="muted nowrap">{{ w.added_str }}</td>
+          {% if access.can_manage_watchers %}
+          <td>
+            <form method="post" action="/supervisors/remove" style="margin:0"
+                  onsubmit="return confirm('Убрать пользователя из следящих за этой фракцией?');">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="watcher_id" value="{{ w.id }}">
+              <button class="btn sm danger" type="submit">Убрать</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Следящих пока нет.</div>
+  {% endif %}
+</div>
+{% endblock %}

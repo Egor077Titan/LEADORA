@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Доступ к панели · LEADORA Panel{% endblock %}
+{% block content %}
+<h1>Доступ к панели</h1>
+<p class="subtitle">Выдача ролей следящего и администратора. Лидеры, замы, следящие из бота и владелец получают доступ автоматически.</p>
+
+<div class="panel">
+  <h2>Выдать доступ</h2>
+  <form method="post" action="/access/grant" class="form-row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field grow">
+      <label>Пользователь ВК (ID, id123, ссылка или короткое имя)</label>
+      <input type="text" name="user" placeholder="id123 или https://vk.com/id123" required>
+    </div>
+    <div class="field grow">
+      <label>Роль в панели</label>
+      <select name="role" required>
+        <option value="supervisor">Следящий — просмотр, снятие, неактив, репутация, проверка скинов</option>
+        <option value="admin">Администратор — полный доступ, серверы, фракции, доступы</option>
+      </select>
+    </div>
+    <button class="btn primary" type="submit">Выдать доступ</button>
+  </form>
+  <div class="login-hint" style="margin-top:14px">
+    <b>Кто получает доступ автоматически:</b><br>
+    • владелец бота (из OWNER_ID или /claim) — администратор;<br>
+    • лидер и замы фракции — управление своей фракцией и загрузка скинов;<br>
+    • следящие за фракциями (из бота) — права следящего в группе;<br>
+    • сотрудники с ролью 1/2 в боте (/setrole) — права следящего в группе.<br>
+    Роль «администратор» даёт доступ ко всем группам, серверам, фракциям и управлению доступами.
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Назначенные роли</h2>
+  {% if roles %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Пользователь</th><th>Роль</th><th>Кто выдал</th><th>Когда</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for r in roles %}
+        <tr>
+          <td>
+            <div><b>{{ r.user_name }}</b></div>
+            <div class="small muted">id{{ r.user_id }}</div>
+          </td>
+          <td>
+            {% if r.role == 'admin' %}<span class="badge leader">Администратор</span>
+            {% else %}<span class="badge ok">Следящий</span>{% endif %}
+          </td>
+          <td>{{ r.granted_by_name }}</td>
+          <td class="muted nowrap">{{ r.granted_str }}</td>
+          <td>
+            <form method="post" action="/access/revoke" style="margin:0"
+                  onsubmit="return confirm('Отозвать роль панели у этого пользователя?');">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="user_id" value="{{ r.user_id }}">
+              <button class="btn sm danger" type="submit">Отозвать</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Явно назначенных ролей пока нет. Владелец и сотрудники из бота имеют доступ автоматически.</div>
+  {% endif %}
+</div>
+{% endblock %}
