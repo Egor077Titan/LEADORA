@@ -499,7 +499,8 @@ async def dismiss_leader(message: Message):
         ids = [r[0] for r in rows]
         placeholders = ",".join("?" * len(ids))
         conn.execute(
-            f"UPDATE leaders SET is_active=0, removed_at=? WHERE id IN ({placeholders})",
+            f"UPDATE leaders SET is_active=0, removed_at=?, inactive=0, "
+            f"inactive_until=NULL WHERE id IN ({placeholders})",
             (now, *ids),
         )
 
@@ -583,7 +584,8 @@ async def dismiss_all(message: Message):
         user_ids = sorted({r[1] for r in rows})
         placeholders = ",".join("?" * len(ids))
         conn.execute(
-            f"UPDATE leaders SET is_active=0, removed_at=? WHERE id IN ({placeholders})",
+            f"UPDATE leaders SET is_active=0, removed_at=?, inactive=0, "
+            f"inactive_until=NULL WHERE id IN ({placeholders})",
             (now, *ids),
         )
         # После снятия проверяем, остались ли у кого-то ещё должности в группе.
@@ -733,11 +735,19 @@ async def inactive_cmd(message: Message):
         return
     placeholders = ",".join("?" * len(faction_ids))
     with get_db() as conn:
-        cur = conn.execute(
-            f"UPDATE leaders SET inactive=? WHERE user_id=? AND is_active=1 "
-            f"AND faction_id IN ({placeholders})",
-            (value, target_id, *faction_ids),
-        )
+        if value:
+            cur = conn.execute(
+                f"UPDATE leaders SET inactive=1 WHERE user_id=? AND is_active=1 "
+                f"AND faction_id IN ({placeholders})",
+                (target_id, *faction_ids),
+            )
+        else:
+            cur = conn.execute(
+                f"UPDATE leaders SET inactive=0, inactive_until=NULL "
+                f"WHERE user_id=? AND is_active=1 "
+                f"AND faction_id IN ({placeholders})",
+                (target_id, *faction_ids),
+            )
         count = cur.rowcount
 
     if not count:
@@ -818,7 +828,26 @@ def _build_card(user_name, faction, leader_row, v_count, p_count):
         if removed_at else "—"
     )
     rank_display = "Лидер" if leader_row["rank"] in ("leader", "лидер") else "Зам"
-    inactive = "Да" if leader_row["inactive"] else "Нет"
+    inactive_flag = bool(leader_row["inactive"])
+    inactive = "Да" if inactive_flag else "Нет"
+    try:
+        inactive_until = leader_row["inactive_until"]
+    except (KeyError, IndexError):
+        inactive_until = None
+    if inactive_flag and inactive_until:
+        try:
+            until_dt = datetime.date.fromisoformat(str(inactive_until)[:10])
+            delta_days = (until_dt - now.date()).days
+            when = f"до {until_dt.strftime('%d.%m.%Y')}"
+            if delta_days > 0:
+                when += f", вернётся через {delta_days} дн."
+            elif delta_days == 0:
+                when += ", вернётся сегодня"
+            else:
+                when += f", срок прошёл ({abs(delta_days)} дн. назад)"
+            inactive = f"Да ({when})"
+        except ValueError:
+            pass
     max_d = faction["max_days"] if faction else 0
     max_str = str(max_d) if max_d else "0"
 
