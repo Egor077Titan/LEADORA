@@ -61,9 +61,10 @@ PANEL_ADMIN_IDS = {
 SESSION_TTL_DAYS = _int_env("SESSION_TTL_DAYS", 7)
 LOGIN_CODE_TTL_MIN = _int_env("LOGIN_CODE_TTL_MIN", 10)
 
-# Репутация за одобренный скин и лимит размера файла
+# Репутация за одобренный скин, лимит размера файла и число файлов в одной заявке
 SKIN_REP_REWARD = _int_env("SKIN_REP_REWARD", 5)
 SKIN_MAX_MB = _int_env("SKIN_MAX_MB", 10)
+SKIN_MAX_FILES = max(1, _int_env("SKIN_MAX_FILES", 10))
 
 # Cookie только по HTTPS. По умолчанию включается для https-адреса панели.
 COOKIE_SECURE = _bool_env("COOKIE_SECURE", PANEL_URL.lower().startswith("https"))
