@@ -224,6 +224,66 @@ def init_db():
                      (key TEXT PRIMARY KEY,
                       value TEXT)""")
 
+        # ---------- веб-панель ----------
+        c.execute("""CREATE TABLE IF NOT EXISTS web_login_codes
+                     (code TEXT PRIMARY KEY,
+                      user_id INTEGER NOT NULL,
+                      group_chat_id INTEGER,
+                      created_at TEXT NOT NULL,
+                      expires_at TEXT NOT NULL,
+                      used INTEGER DEFAULT 0)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS web_sessions
+                     (token TEXT PRIMARY KEY,
+                      user_id INTEGER NOT NULL,
+                      csrf TEXT NOT NULL,
+                      created_at TEXT NOT NULL,
+                      expires_at TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS panel_roles
+                     (user_id INTEGER PRIMARY KEY,
+                      role TEXT NOT NULL,
+                      granted_by INTEGER,
+                      granted_at TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS group_servers
+                     (group_chat_id INTEGER NOT NULL,
+                      server_id INTEGER NOT NULL,
+                      added_at TEXT,
+                      PRIMARY KEY (group_chat_id, server_id))""")
+        c.execute("""CREATE TABLE IF NOT EXISTS skins
+                     (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                      user_id INTEGER NOT NULL,
+                      faction_id INTEGER NOT NULL,
+                      group_chat_id INTEGER,
+                      filename TEXT NOT NULL,
+                      original_name TEXT,
+                      status TEXT NOT NULL DEFAULT 'pending',
+                      comment TEXT,
+                      uploaded_at TEXT NOT NULL,
+                      reviewed_by INTEGER,
+                      reviewed_at TEXT,
+                      rep_awarded INTEGER DEFAULT 0)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS panel_audit
+                     (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                      user_id INTEGER,
+                      group_chat_id INTEGER,
+                      action TEXT NOT NULL,
+                      details TEXT,
+                      created_at TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS vk_names
+                     (user_id INTEGER PRIMARY KEY,
+                      name TEXT,
+                      updated_at TEXT)""")
+        try:
+            c.execute(
+                "CREATE INDEX IF NOT EXISTS idx_skins_group_status "
+                "ON skins(group_chat_id, status)"
+            )
+            c.execute(
+                "CREATE INDEX IF NOT EXISTS idx_audit_group "
+                "ON panel_audit(group_chat_id, id DESC)"
+            )
+        except sqlite3.Error:
+            pass
+
         # ---------- миграции ----------
         _migrate_servers(conn)
         if "group_chat_id" not in _columns(conn, "factions"):
@@ -247,6 +307,13 @@ def init_db():
                 pass
 
         _assign_orphan_data(conn)
+
+        leader_cols = _columns(conn, "leaders")
+        if "inactive_until" not in leader_cols:
+            try:
+                c.execute("ALTER TABLE leaders ADD COLUMN inactive_until TEXT")
+            except sqlite3.Error:
+                pass
 
 
 def get_setting(key: str, default=None):
