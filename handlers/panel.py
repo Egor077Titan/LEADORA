@@ -4,7 +4,12 @@ import secrets
 
 from vkbottle.bot import Blueprint, Message
 
-from config import LOGIN_CODE_TTL_MIN, PANEL_URL
+from config import (
+    GROUP_ID,
+    LOGIN_CODE_TTL_MIN,
+    PANEL_CODE_IN_CHAT,
+    PANEL_URL,
+)
 from db import get_db
 from handlers.common import command, get_effective_chat_id
 
@@ -52,6 +57,30 @@ def _panel_text(code: str) -> str:
     )
 
 
+def _dm_link(message: Message) -> str:
+    """Прямая ссылка на диалог с сообществом-ботом."""
+    group_id = getattr(message, "group_id", 0) or GROUP_ID
+    if group_id:
+        return f"https://vk.com/im?sel=-{int(group_id)}"
+    return ""
+
+
+def _dm_failed_text(message: Message, code: str) -> str:
+    if PANEL_CODE_IN_CHAT:
+        return (
+            "⚠️ ВК не разрешил отправить код в личные сообщения.\n"
+            "Код ниже виден участникам беседы — войдите сразу и удалите сообщение.\n\n"
+            + _panel_text(code)
+        )
+    link = _dm_link(message)
+    where = f"\n\nОткрыть диалог с ботом: {link}" if link else ""
+    return (
+        "⚠️ ВК не разрешает сообществу писать вам первым, поэтому код не ушёл в ЛС."
+        f"{where}\n\n"
+        "Напишите боту /panel в личные сообщения — код придёт там."
+    )
+
+
 @bp.on.message(func=lambda m: command(m, "/panel") or command(m, "/weblogin"))
 async def panel_login(message: Message):
     group_chat_id = (
@@ -72,10 +101,7 @@ async def panel_login(message: Message):
             )
             return
         except Exception:
-            await message.answer(
-                "⚠️ Не удалось отправить код в личные сообщения.\n"
-                "Напишите боту /panel в ЛС — тогда код придёт здесь."
-            )
+            await message.answer(_dm_failed_text(message, code))
             return
 
     await message.answer(_panel_text(code))
