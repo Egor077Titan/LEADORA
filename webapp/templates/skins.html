@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Скины · LEADORA Panel{% endblock %}
+{% block content %}
+<h1>Скины и репутация</h1>
+<p class="subtitle">Лидеры и замы загружают скины своей фракции. После одобрения следящим или администратором автор получает +{{ rep_reward }} к репутации.</p>
+
+{% if upload_factions %}
+<div class="panel">
+  <h2>Загрузить скин</h2>
+  <form method="post" action="/skins/upload?group={{ group }}" enctype="multipart/form-data" class="form-row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field grow">
+      <label>Фракция</label>
+      <select name="faction_id" required>
+        {% for f in upload_factions %}
+        <option value="{{ f.id }}">{{ f.name }} ({{ f.server_name }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field grow">
+      <label>Файл скина (PNG, JPG, WEBP, до {{ max_mb }} МБ)</label>
+      <input type="file" name="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" required>
+    </div>
+    <button class="btn primary" type="submit">Отправить на проверку</button>
+  </form>
+</div>
+{% elif access.is_leader %}
+<div class="panel"><div class="empty">У вас нет активной должности лидера или зама во фракциях этой группы — загрузка скинов недоступна.</div></div>
+{% endif %}
+
+<div class="tabs">
+  <a href="/skins?group={{ group }}&status=all" class="{% if status == 'all' %}active{% endif %}">Все</a>
+  <a href="/skins?group={{ group }}&status=pending" class="{% if status == 'pending' %}active{% endif %}">На проверке</a>
+  <a href="/skins?group={{ group }}&status=approved" class="{% if status == 'approved' %}active{% endif %}">Одобренные</a>
+  <a href="/skins?group={{ group }}&status=rejected" class="{% if status == 'rejected' %}active{% endif %}">Отклонённые</a>
+</div>
+
+{% if skins %}
+<div class="skin-grid">
+  {% for s in skins %}
+  <div class="skin-card">
+    <a class="skin-preview" href="/skins/file/{{ s.id }}?group={{ group }}" target="_blank" title="Открыть оригинал">
+      <img src="/skins/file/{{ s.id }}?group={{ group }}" alt="{{ s.original_name or 'Скин' }}" loading="lazy">
+    </a>
+    <div class="skin-body">
+      <div class="skin-title">{{ s.original_name or ('skin_' ~ s.id) }}</div>
+      <div class="skin-meta">Фракция: {{ s.faction_name }} · {{ s.server_name }}</div>
+      <div class="skin-meta">Автор: {{ s.user_name }} (id{{ s.user_id }})</div>
+      <div class="skin-meta">Загружен: {{ s.uploaded_str }}</div>
+      <div>
+        {% if s.status == 'pending' %}<span class="badge warn">На проверке</span>
+        {% elif s.status == 'approved' %}<span class="badge ok">Одобрен</span>
+        {% else %}<span class="badge danger">Отклонён</span>{% endif %}
+        {% if s.rep_awarded %}<span class="badge leader">+{{ s.rep_awarded }} реп.</span>{% endif %}
+      </div>
+      {% if s.comment %}<div class="small muted">Комментарий: {{ s.comment }}</div>{% endif %}
+      {% if s.reviewer_name != '—' %}<div class="skin-meta">Проверил: {{ s.reviewer_name }}</div>{% endif %}
+
+      {% if s.can_review %}
+      <div class="skin-actions">
+        <form method="post" action="/skins/review?group={{ group }}" class="inline-form" style="margin:0">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="skin_id" value="{{ s.id }}">
+          <input type="hidden" name="action" value="approve">
+          <input type="text" name="comment" placeholder="Комментарий (необязательно)" style="flex:1">
+          <button class="btn sm ok" type="submit"
+                  onclick="return confirm('Одобрить скин? Автору будет начислено +{{ rep_reward }} к репутации.');">Одобрить</button>
+        </form>
+        <form method="post" action="/skins/review?group={{ group }}" class="inline-form" style="margin:0">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="skin_id" value="{{ s.id }}">
+          <input type="hidden" name="action" value="reject">
+          <input type="text" name="comment" placeholder="Причина отклонения" required style="flex:1">
+          <button class="btn sm danger" type="submit"
+                  onclick="return confirm('Отклонить скин?');">Отклонить</button>
+        </form>
+      </div>
+      {% elif s.status == 'pending' and s.user_id == user_id and access.is_leader %}
+      <div class="small muted">Ваш скин ожидает проверки следящим или администратором.</div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="panel"><div class="empty">Скинов пока нет.</div></div>
+{% endif %}
+{% endblock %}

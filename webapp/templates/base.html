@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}LEADORA Panel{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/?group={{ group }}">LEADORA <span>panel</span></a>
+    {% if access %}
+    <nav class="nav">
+      <a href="/?group={{ group }}" class="{% if request.url.path == '/' %}active{% endif %}">Главная</a>
+      <a href="/leaders?group={{ group }}" class="{% if request.url.path == '/leaders' %}active{% endif %}">Лидеры</a>
+      <a href="/leaders?group={{ group }}&rank=deputy" class="{% if request.url.path == '/leaders' and request.query_params.get('rank') == 'deputy' %}active{% endif %}">Замы</a>
+      <a href="/supervisors?group={{ group }}" class="{% if request.url.path == '/supervisors' %}active{% endif %}">Следящие</a>
+      <a href="/skins?group={{ group }}" class="{% if request.url.path == '/skins' %}active{% endif %}">Скины</a>
+      {% if access.is_admin %}
+      <a href="/servers?group={{ group }}" class="{% if request.url.path == '/servers' %}active{% endif %}">Серверы</a>
+      <a href="/factions?group={{ group }}" class="{% if request.url.path == '/factions' %}active{% endif %}">Фракции</a>
+      <a href="/access?group={{ group }}" class="{% if request.url.path == '/access' %}active{% endif %}">Доступ</a>
+      {% endif %}
+      {% if access.is_admin or access.is_supervisor %}
+      <a href="/audit?group={{ group }}" class="{% if request.url.path == '/audit' %}active{% endif %}">Журнал</a>
+      {% endif %}
+    </nav>
+    <div class="top-right">
+      {% if groups|length > 1 %}
+      <select class="group-select" title="Группа (главная беседа)" onchange="const u = new URL(window.location.href); u.searchParams.set('group', this.value); window.location.href = u.toString();">
+        {% for g in groups %}
+        <option value="{{ g.id }}" {% if g.id == group %}selected{% endif %}>{{ g.name }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <div class="user-chip" title="{{ user_name }}">{{ user_name }}</div>
+      <form method="post" action="/logout" style="margin:0">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn sm" type="submit">Выйти</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</header>
+
+<main class="container">
+  {% if ok %}<div class="flash ok">✅ {{ ok }}</div>{% endif %}
+  {% if err %}<div class="flash err">⚠️ {{ err }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">LEADORA · панель управления фракциями · {{ group_name }}</footer>
+</body>
+</html>
