@@ -187,16 +187,32 @@ async def get_user_name(message: Message, user_id: int) -> str:
             if items:
                 name = items[0].name
                 USER_NAME_CACHE[user_id] = name
+                _cache_name(user_id, name)
                 return name
         else:
             users = await message.ctx_api.users.get(user_ids=[user_id])
             if users:
                 name = f"{users[0].first_name} {users[0].last_name}".strip()
                 USER_NAME_CACHE[user_id] = name
+                _cache_name(user_id, name)
                 return name
     except Exception:
         pass
     return f"id{user_id}"
+
+
+def _cache_name(user_id: int, name: str):
+    """Кэшируем имя в БД, чтобы веб-панель показывала его без запроса к ВК."""
+    try:
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO vk_names (user_id, name, updated_at) VALUES (?,?,?) "
+                "ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, "
+                "updated_at=excluded.updated_at",
+                (user_id, name, datetime.datetime.now().isoformat()),
+            )
+    except Exception:
+        pass
 
 
 async def get_nick(message: Message, user_id: int, chat_id: int = None) -> str:
@@ -611,7 +627,8 @@ async def help_handler(message: Message):
         "/invite [@user] all — во все беседы группы\n"
         "/invite [@user] — в текущую беседу\n\n"
         "ℹ️ ОБЩЕЕ:\n"
-        "/claim — закрепить владельца бота (создатель беседы)\n\n"
+        "/claim — закрепить владельца бота (создатель беседы)\n"
+        "/panel — ссылка и код для входа в веб-панель (в ЛС код приходит в чат)\n\n"
         "💡 Вместо @user можно указать: id123, 123, vk.com/id123, vk.ru/id123, "
         "vk.com/короткое_имя, ответ на сообщение или пересланное сообщение."
     )
