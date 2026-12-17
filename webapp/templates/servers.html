@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Серверы · LEADORA Panel{% endblock %}
+{% block content %}
+<h1>Серверы</h1>
+<p class="subtitle">Серверы общие для бота. Привязка к группе «{{ group_name }}» определяет, какие серверы отображаются здесь.</p>
+
+<div class="grid-2">
+  <div class="panel">
+    <h2>Создать новый сервер</h2>
+    <form method="post" action="/servers/create?group={{ group }}" class="form-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field grow">
+        <label>Название сервера</label>
+        <input type="text" name="name" placeholder="Например, RU-1" maxlength="100" required>
+      </div>
+      <button class="btn primary" type="submit">Создать и привязать</button>
+    </form>
+    <p class="small muted" style="margin:10px 0 0">Новый сервер сразу появится в боте в команде /server_list.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Привязать существующий сервер</h2>
+    {% set ns = namespace(has_unlinked=false) %}
+    {% for s in servers %}{% if not s.linked %}{% set ns.has_unlinked = true %}{% endif %}{% endfor %}
+    {% if ns.has_unlinked %}
+    <form method="post" action="/servers/link?group={{ group }}" class="form-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field grow">
+        <label>Сервер из бота</label>
+        <select name="server_id" required>
+          {% for s in servers if not s.linked %}
+          <option value="{{ s.id }}">#{{ s.id }} — {{ s.name }} (фракций всего: {{ s.factions_total }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn" type="submit">Привязать к группе</button>
+    </form>
+    {% else %}
+    <div class="empty">Все серверы бота уже привязаны к этой группе.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Список серверов</h2>
+  {% if servers %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Сервер</th><th>Фракций в группе</th><th>Фракций всего</th><th>Привязка</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for s in servers %}
+        <tr>
+          <td class="muted">#{{ s.id }}</td>
+          <td><b>{{ s.name }}</b></td>
+          <td>{{ s.factions_group }}</td>
+          <td class="muted">{{ s.factions_total }}</td>
+          <td>
+            {% if s.linked %}<span class="badge ok">Привязан</span>
+            {% else %}<span class="badge muted-badge">Не привязан</span>{% endif %}
+          </td>
+          <td>
+            {% if s.linked and s.factions_group == 0 %}
+            <form method="post" action="/servers/unlink?group={{ group }}" style="margin:0"
+                  onsubmit="return confirm('Отвязать сервер от группы? Сам сервер и его фракции в других группах останутся.');">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="server_id" value="{{ s.id }}">
+              <button class="btn sm danger" type="submit">Отвязать</button>
+            </form>
+            {% elif s.factions_group > 0 %}
+            <span class="small muted">Используется фракциями группы</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Серверов пока нет. Создайте первый сервер выше.</div>
+  {% endif %}
+</div>
+{% endblock %}
