@@ -4,9 +4,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from vkbottle.bot import Bot, Message
 
-from config import DB_PATH, TOKEN
+from config import DB_PATH, PANEL_ENABLED, PORT, TOKEN
 from db import get_db, init_db
-from handlers import common, leaders, moderation, social
+from handlers import common, leaders, moderation, panel, social
 from handlers.common import check_ban, check_mute, get_owner_id
 
 
@@ -22,11 +22,15 @@ class HealthCheckHandler(BaseHTTPRequestHandler):
 
 
 def run_health_server():
-    port = int(os.environ.get("PORT", 10000))
-    HTTPServer(("0.0.0.0", port), HealthCheckHandler).serve_forever()
+    HTTPServer(("0.0.0.0", PORT), HealthCheckHandler).serve_forever()
 
 
-threading.Thread(target=run_health_server, daemon=True).start()
+def run_panel():
+    import uvicorn
+    from webapp.app import app as panel_app
+
+    uvicorn.run(panel_app, host="0.0.0.0", port=PORT, log_level="warning")
+
 
 print(f"DB path: {DB_PATH}")
 init_db()
@@ -36,12 +40,20 @@ with get_db() as _conn:
 print(f"Owner ID: {get_owner_id() or 'not set (/claim)'}")
 print(f"Registered chats: {_chats}")
 
+if PANEL_ENABLED:
+    threading.Thread(target=run_panel, name="leadora-panel", daemon=True).start()
+    print(f"Web panel: listening on 0.0.0.0:{PORT} (HTTP)")
+else:
+    threading.Thread(target=run_health_server, daemon=True).start()
+    print(f"Health server: listening on 0.0.0.0:{PORT}")
+
 bot = Bot(token=TOKEN)
 
 common.bp.load(bot)
 moderation.bp.load(bot)
 leaders.bp.load(bot)
 social.bp.load(bot)
+panel.bp.load(bot)
 
 
 @bot.on.message()
