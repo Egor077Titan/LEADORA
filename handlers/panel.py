@@ -44,9 +44,11 @@ def _new_code(user_id: int, group_chat_id=None) -> str:
 
 
 def _panel_text(code: str) -> str:
+    login_url = f"{PANEL_URL}/login?code={code}"
     return (
         "🖥 Панель управления LEADORA\n\n"
-        f"Ссылка: {PANEL_URL}\n"
+        f"🔗 Ссылка для входа (код уже подставлен):\n{login_url}\n\n"
+        f"Или откройте {PANEL_URL}/login и введите код вручную.\n"
         f"Код входа: {code}\n\n"
         f"Код действует {LOGIN_CODE_TTL_MIN} минут и работает один раз."
     )
@@ -54,6 +56,16 @@ def _panel_text(code: str) -> str:
 
 @bp.on.message(func=lambda m: command(m, "/panel") or command(m, "/weblogin"))
 async def panel_login(message: Message):
+    from webapp.auth import user_can_open_panel
+
+    if not user_can_open_panel(message.from_id):
+        await message.answer(
+            "❌ У вас нет доступа к панели LEADORA.\n"
+            "Доступ к сайту есть только у администраторов, лидеров, замов и следящих.\n"
+            "Если вы лидер или зам — попросите администратора выдать доступ в панели."
+        )
+        return
+
     group_chat_id = (
         get_effective_chat_id(message.chat_id) if message.chat_id else None
     )
