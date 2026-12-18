@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Главная · LEADORA Panel{% endblock %}
+{% block content %}
+<h1>Обзор группы «{{ group_name }}»</h1>
+<p class="subtitle">
+  Ваша роль в панели:
+  {% if access.is_admin %}<span class="badge leader">Администратор</span>
+  {% elif access.is_supervisor %}<span class="badge ok">Следящий</span>
+  {% elif access.role == 'leader' %}<span class="badge leader">Лидер</span>
+  {% elif access.role == 'deputy' %}<span class="badge deputy">Зам</span>
+  {% else %}<span class="badge muted-badge">Просмотр</span>{% endif %}
+</p>
+
+<div class="cards">
+  <div class="stat"><div class="label">Лидеры</div><div class="value">{{ stats.leaders }}</div></div>
+  <div class="stat"><div class="label">Замы</div><div class="value">{{ stats.deputies }}</div></div>
+  <div class="stat"><div class="label">Следящие</div><div class="value">{{ stats.watchers }}</div></div>
+  <div class="stat"><div class="label">Фракции</div><div class="value">{{ stats.factions }}</div></div>
+  <div class="stat accent"><div class="label">Скины на проверке</div><div class="value">{{ stats.pending_skins }}</div></div>
+  <div class="stat warn"><div class="label">В неактиве</div><div class="value">{{ stats.inactive }}</div></div>
+</div>
+
+<div class="grid-2">
+  <div class="panel">
+    <h2>Быстрые действия</h2>
+    <div class="form-row">
+      <a class="btn primary" href="/leaders?group={{ group }}">Состав лидеров и замов</a>
+      <a class="btn" href="/supervisors?group={{ group }}">Следящие</a>
+      <a class="btn" href="/skins?group={{ group }}">Скины и репутация</a>
+      {% if access.is_admin %}
+      <a class="btn" href="/servers?group={{ group }}">Серверы</a>
+      <a class="btn" href="/factions?group={{ group }}">Фракции</a>
+      <a class="btn" href="/access?group={{ group }}">Доступ к панели</a>
+      {% endif %}
+    </div>
+    <div class="login-hint" style="margin-top:16px">
+      <b>Подсказка:</b> снятие с должности на сайте сразу отражается в боте —
+      запись закрывается, а если у пользователя не осталось других должностей
+      в группе, бот исключает его из всех бесед группы.
+      Неактив можно поставить с датой возврата: в этот день бот сам вернёт
+      лидера/зама в актив. Лидер и зам отправляют заявку на неактив, а следящий
+      или администратор одобряет либо отклоняет её.
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Последние действия</h2>
+      {% if access.is_admin or access.is_supervisor %}
+      <a class="btn sm" href="/audit?group={{ group }}">Весь журнал</a>
+      {% endif %}
+    </div>
+    {% if audit %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Детали</th></tr></thead>
+        <tbody>
+          {% for row in audit %}
+          <tr>
+            <td class="nowrap muted small">{{ row.created_str }}</td>
+            <td class="nowrap">{{ row.user_name }}</td>
+            <td>{{ row.action }}</td>
+            <td class="small muted">{{ row.details }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">Действий пока нет.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

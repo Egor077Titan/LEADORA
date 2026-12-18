@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Вход · LEADORA Panel</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="login-logo">LEADORA <span>panel</span></div>
+    <p style="text-align:center;margin:10px 0 22px">Панель управления лидерами, замами и следящими</p>
+
+    {% if err %}<div class="flash err">⚠️ {{ err }}</div>{% endif %}
+    {% if ok %}<div class="flash ok">✅ {{ ok }}</div>{% endif %}
+
+    {% if current_user %}
+    <div class="flash" style="background:#eef4ff;border-color:#b9cffb;color:#1d3f7a">
+      Сейчас в браузере открыт аккаунт <b>{{ current_user.name }}</b> (id{{ current_user.id }}).
+      Чтобы войти под другим аккаунтом ВК, введите новый код из бота — прежняя сессия
+      будет закрыта автоматически.
+    </div>
+    {% endif %}
+
+    <form method="post" action="/login">
+      <label for="code" class="small muted">Одноразовый код из бота</label>
+      <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+             maxlength="6" placeholder="000000" value="{{ code }}" autofocus required>
+      <button class="btn primary" type="submit">
+        {% if current_user %}Войти под другим аккаунтом{% else %}Войти в панель{% endif %}
+      </button>
+      {% if code %}
+      <p class="small muted" style="margin:10px 0 0;text-align:center">
+        Код из ссылки уже подставлен — нажмите кнопку входа.
+      </p>
+      {% endif %}
+    </form>
+
+    <div class="login-hint">
+      <b>Как получить код:</b><br>
+      1. Напишите боту ВКонтакте команду <b>/panel</b> в личные сообщения.<br>
+      2. Бот пришлёт код на 6 цифр и прямую ссылку для входа (код действует 10 минут).<br>
+      3. Введите код или откройте ссылку из сообщения бота.<br><br>
+      Доступ к панели есть только у администраторов, лидеров, замов и следящих.
+      Если у вас нет доступа — попросите администратора выдать его.<br><br>
+      У каждого аккаунта ВК свой вход в панель. Если в браузере уже открыт
+      другой аккаунт, просто войдите по новому коду — он заменит прежний.
+    </div>
+  </div>
+</div>
+</body>
+</html>

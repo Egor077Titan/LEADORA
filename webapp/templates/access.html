@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% block title %}Доступ к панели · LEADORA Panel{% endblock %}
+{% block content %}
+<h1>Доступ к панели</h1>
+<p class="subtitle">Доступ к сайту есть только у администраторов, лидеров, замов и следящих. Здесь администратор выдаёт доступ: выбирает роль, сервер и конкретную главную беседу, а для лидера/зама — фракцию и беседы для ссылок-приглашений.</p>
+
+<div class="panel">
+  <h2>Выдать доступ</h2>
+  <form method="post" action="/access/grant?group={{ group }}" class="form-row" id="grantForm">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="form-row" style="width:100%;margin:0">
+      <div class="field grow">
+        <label>Пользователь ВК (ID, id123, ссылка или короткое имя)</label>
+        <input type="text" name="user" placeholder="id123 или https://vk.com/id123" required>
+      </div>
+      <div class="field grow">
+        <label>Роль в панели</label>
+        <select name="role" id="grantRole" required>
+          <option value="leader">Лидер — доступ к своей фракции, скины, заявки на неактив</option>
+          <option value="deputy">Зам — доступ к своей фракции, скины, заявки на неактив</option>
+          <option value="supervisor">Следящий — просмотр, снятие, неактив, репутация, проверка скинов</option>
+          <option value="admin">Администратор — полный доступ, серверы, фракции, доступы</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row" style="width:100%;margin:12px 0 0">
+      <div class="field grow">
+        <label>Главная беседа (группа)</label>
+        <select name="group_chat_id" id="grantGroup">
+          <option value="">Выберите главную беседу</option>
+          {% for g in grant_groups %}
+          <option value="{{ g.id }}">{{ g.name }} (id{{ g.id }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field grow">
+        <label>Сервер</label>
+        <select name="server_id" id="grantServer">
+          <option value="">Выберите сервер</option>
+          {% for s in grant_servers %}
+          <option value="{{ s.id }}">{{ s.name }} (#{{ s.id }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field grow">
+        <label>Фракция (для лидера/зама)</label>
+        <select name="faction_id" id="grantFaction">
+          <option value="">Сначала выберите беседу и сервер</option>
+          {% for f in grant_factions %}
+          <option value="{{ f.id }}" data-group="{{ f.group_chat_id or 0 }}" data-server="{{ f.server_id }}">
+            {{ f.name }} — {{ f.server_name }} · {{ f.group_name }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div id="grantChatsWrap" style="margin-top:14px">
+      <label class="small muted" style="display:block;margin-bottom:6px">
+        Беседы, в которые отправить ссылки-приглашения лидеру/заму (выберите главную и/или привязанные)
+      </label>
+      <div class="grant-chats" id="grantChats">
+        {% for c in grant_chats %}
+        <label class="grant-chat" data-group="{{ c.group_chat_id or 0 }}">
+          <input type="checkbox" name="chat_ids" value="{{ c.chat_id }}">
+          <span>{{ c.name }}</span>
+          {% if c.invite_link %}<span class="small muted">ссылка сохранена</span>{% endif %}
+        </label>
+        {% endfor %}
+      </div>
+      {% if not grant_chats %}
+      <div class="small muted">В базе пока нет зарегистрированных бесед. Ссылки-приглашения отправить не получится, пока беседы не добавлены через /conf_add и /conf_link.</div>
+      {% endif %}
+    </div>
+
+    <div style="margin-top:14px">
+      <button class="btn primary" type="submit">Выдать доступ</button>
+    </div>
+  </form>
+  <div class="login-hint" style="margin-top:14px">
+    <b>Кто получает доступ автоматически:</b><br>
+    • владелец бота (из OWNER_ID или /claim) и назначенные администраторы — полный доступ;<br>
+    • лидеры и замы фракции — управление своей фракцией, загрузка скинов, заявки на неактив;<br>
+    • следящие за фракциями (из бота) и назначенные следящие — права следящего в группе;<br>
+    • сотрудники с ролью 1/2 в боте (/setrole) — права следящего в группе.<br>
+    <b>Лидеру или заму</b> при выдаче доступа выберите главную беседу, сервер, фракцию и беседы —
+    бот отправит пользователю в ЛС ссылки-приглашения в отмеченные беседы.<br>
+    Обычные участники без должности, следящей роли или роли администратора войти в панель не смогут.
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Назначенные роли (следящие и администраторы)</h2>
+  {% if roles %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Пользователь</th><th>Роль</th><th>Кто выдал</th><th>Когда</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for r in roles %}
+        <tr>
+          <td>
+            <div><b>{{ r.user_name }}</b></div>
+            <div class="small muted">id{{ r.user_id }}</div>
+          </td>
+          <td>
+            {% if r.role == 'admin' %}<span class="badge leader">Администратор</span>
+            {% else %}<span class="badge ok">Следящий</span>{% endif %}
+          </td>
+          <td>{{ r.granted_by_name }}</td>
+          <td class="muted nowrap">{{ r.granted_str }}</td>
+          <td>
+            <form method="post" action="/access/revoke?group={{ group }}" style="margin:0"
+                  onsubmit="return confirm('Отозвать роль панели у этого пользователя?');">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="user_id" value="{{ r.user_id }}">
+              <button class="btn sm danger" type="submit">Отозвать</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Явно назначенных ролей пока нет. Владелец и сотрудники из бота имеют доступ автоматически.</div>
+  {% endif %}
+  <p class="small muted" style="margin:12px 0 0">Лидеры и замы, которым выдан доступ, отображаются на странице «Лидеры» и снимаются там же. При снятии доступ к панели закрывается автоматически.</p>
+</div>
+
+<script>
+(function () {
+  var role = document.getElementById('grantRole');
+  var group = document.getElementById('grantGroup');
+  var server = document.getElementById('grantServer');
+  var faction = document.getElementById('grantFaction');
+  var chatsWrap = document.getElementById('grantChatsWrap');
+  var chats = Array.prototype.slice.call(document.querySelectorAll('#grantChats .grant-chat'));
+  var factionOptions = Array.prototype.slice.call(faction.querySelectorAll('option'));
+
+  function isLeaderRole() {
+    return role.value === 'leader' || role.value === 'deputy';
+  }
+
+  function filterFactions() {
+    var g = group.value;
+    var s = server.value;
+    var firstMatch = null;
+    factionOptions.forEach(function (opt) {
+      if (!opt.value) { opt.hidden = false; return; }
+      var ok = (!g || opt.dataset.group === g) && (!s || opt.dataset.server === s);
+      opt.hidden = !ok;
+      opt.disabled = !ok;
+      if (ok && !firstMatch) firstMatch = opt;
+    });
+    var cur = faction.options[faction.selectedIndex];
+    if (!cur || cur.disabled || !cur.value) {
+      faction.value = firstMatch ? firstMatch.value : '';
+    }
+    var hasAny = factionOptions.some(function (o) { return o.value && !o.disabled; });
+    faction.options[0].textContent = hasAny
+      ? 'Выберите фракцию'
+      : 'Для выбранных беседы и сервера фракций нет';
+  }
+
+  function filterChats() {
+    var g = group.value;
+    chats.forEach(function (label) {
+      var ok = !g || label.dataset.group === g;
+      label.style.display = ok ? '' : 'none';
+      var cb = label.querySelector('input');
+      cb.disabled = !ok;
+      if (!ok) cb.checked = false;
+    });
+  }
+
+  function updateRole() {
+    var leader = isLeaderRole();
+    group.required = leader;
+    server.required = leader;
+    faction.required = leader;
+    chatsWrap.style.display = leader ? '' : 'none';
+    if (!leader) {
+      chats.forEach(function (label) {
+        var cb = label.querySelector('input');
+        cb.disabled = true;
+        cb.checked = false;
+      });
+    } else {
+      filterChats();
+    }
+    filterFactions();
+  }
+
+  group.addEventListener('change', function () { filterFactions(); filterChats(); });
+  server.addEventListener('change', filterFactions);
+  role.addEventListener('change', updateRole);
+
+  updateRole();
+})();
+</script>
+{% endblock %}
