@@ -468,6 +468,9 @@ async def dismiss_leader(message: Message):
             "Без фракции снимаются все должности пользователя в этой группе."
         )
         return
+    if target_id == message.from_id:
+        await message.answer("❌ Нельзя снять с должности самого себя.")
+        return
 
     faction, used = split_faction_prefix(rest, group_chat_id)
     reason = " ".join(rest[used:]).strip() or "Не указана"
@@ -499,9 +502,10 @@ async def dismiss_leader(message: Message):
         ids = [r[0] for r in rows]
         placeholders = ",".join("?" * len(ids))
         conn.execute(
-            f"UPDATE leaders SET is_active=0, removed_at=?, inactive=0, "
-            f"inactive_until=NULL WHERE id IN ({placeholders})",
-            (now, *ids),
+            f"UPDATE leaders SET is_active=0, removed_at=?, removed_reason=?, "
+            f"removed_by=?, inactive=0, inactive_until=NULL "
+            f"WHERE id IN ({placeholders})",
+            (now, reason, message.from_id, *ids),
         )
 
         # Остались ли у человека ещё должности в этой группе?
@@ -577,16 +581,24 @@ async def dismiss_all(message: Message):
             f"AND faction_id IN ({placeholders})",
             (*faction_ids,),
         ).fetchall()
+        skipped_self = any(r[1] == message.from_id for r in rows)
+        rows = [r for r in rows if r[1] != message.from_id]
         if not rows:
-            await message.answer("ℹ️ Нет активных лидеров/замов для снятия.")
+            if skipped_self:
+                await message.answer(
+                    "ℹ️ Снять самого себя нельзя, других активных лидеров/замов нет."
+                )
+            else:
+                await message.answer("ℹ️ Нет активных лидеров/замов для снятия.")
             return
         ids = [r[0] for r in rows]
         user_ids = sorted({r[1] for r in rows})
         placeholders = ",".join("?" * len(ids))
         conn.execute(
-            f"UPDATE leaders SET is_active=0, removed_at=?, inactive=0, "
-            f"inactive_until=NULL WHERE id IN ({placeholders})",
-            (now, *ids),
+            f"UPDATE leaders SET is_active=0, removed_at=?, removed_reason=?, "
+            f"removed_by=?, inactive=0, inactive_until=NULL "
+            f"WHERE id IN ({placeholders})",
+            (now, reason, message.from_id, *ids),
         )
         # После снятия проверяем, остались ли у кого-то ещё должности в группе.
         still_active = set()
@@ -610,6 +622,7 @@ async def dismiss_all(message: Message):
         f"✅ Сняты все должности ({place}). Всего снято: {len(ids)}.\n"
         f"📅 Дата снятия: {now_dt.strftime('%d.%m.%Y')}\n"
         f"📝 Причина: {reason}"
+        + ("\nℹ️ Вы сами не сняты: нельзя снять самого себя." if skipped_self else "")
     )
 
     kicked_total, failed_total = [], []
@@ -791,6 +804,9 @@ async def rep_cmd(message: Message):
     if not target_id:
         await message.answer("❌ Пользователь не найден.")
         return
+    if target_id == message.from_id:
+        await message.answer("❌ Нельзя менять репутацию самому себе.")
+        return
 
     faction_ids = get_group_faction_ids(group_chat_id)
     if not faction_ids:
@@ -817,7 +833,7 @@ async def rep_cmd(message: Message):
 # ============================================================
 #  Карточка лидера
 # ============================================================
-def _build_card(user_name, faction, leader_row, v_count, p_count):
+def _build_card(user_name, faction, leader_row, v_count, p_count, removed_by_name=None):
     now = datetime.datetime.now()
     appointed = datetime.datetime.fromisoformat(leader_row["appointed_at"])
     days_on = max((now - appointed).days, 0)
@@ -868,6 +884,22 @@ def _build_card(user_name, faction, leader_row, v_count, p_count):
         days_left_str = "—" if is_active else "— (снят)"
 
     status = "Активен" if is_active else "Снят"
+    removed_reason = None
+    removed_by = None
+    try:
+        removed_reason = leader_row["removed_reason"]
+        removed_by = leader_row["removed_by"]
+    except (KeyError, IndexError):
+        pass
+    removed_extra = ""
+    if not is_active:
+        removed_extra = (
+            f"\n📝 Причина снятия: {removed_reason or 'Не указана'}"
+        )
+        if removed_by:
+            removed_extra += (
+                f"\n👤 Снял: {removed_by_name or ('id' + str(removed_by))}"
+            )
     return (
         f"🅰️ Лидер фракции\n"
         f"{user_name}\n"
@@ -879,7 +911,8 @@ def _build_card(user_name, faction, leader_row, v_count, p_count):
         f"📅 Дата назначения: {appointed.strftime('%d.%m.%Y')} [{days_on} д.]\n"
         f"📅 Плановая дата снятия: {planned_str}\n"
         f"⌛ До снятия: {days_left_str}\n"
-        f"📅 Фактическая дата снятия: {removed_str}\n"
+        f"📅 Фактическая дата снятия: {removed_str}"
+        f"{removed_extra}\n"
         f"⬆️ Дополнительная репутация: {leader_row['extra_rep']}\n"
         f"⌛ Дни на лидерке: {days_on} из {max_str}\n"
         f"📦 Тип назначения: {leader_row['appoint_type']}\n\n"
@@ -942,5 +975,17 @@ async def _send_card(message: Message, user_id: int, group_chat_id):
         ).fetchone()[0]
 
     user_name = await get_display_name(message, user_id, message.chat_id)
-    text = _build_card(user_name, faction, leader, v, p)
+    removed_by_name = None
+    try:
+        removed_by = leader["removed_by"]
+    except (KeyError, IndexError):
+        removed_by = None
+    if removed_by:
+        try:
+            removed_by_name = await get_mention(
+                message, int(removed_by), message.chat_id
+            )
+        except Exception:
+            removed_by_name = f"id{removed_by}"
+    text = _build_card(user_name, faction, leader, v, p, removed_by_name)
     await message.answer(text)

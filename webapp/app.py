@@ -19,7 +19,7 @@ from config import (
     SKIN_MAX_FILES,
     SKIN_MAX_MB,
 )
-from db import init_db
+from db import get_db, init_db
 from webapp import services, vk
 from webapp.auth import (
     accessible_groups,
@@ -38,8 +38,74 @@ COOKIE_NAME = "leadora_session"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
+BUILD = "2026-12-18-3"
+
 _schema_ready = False
 _schema_lock = threading.Lock()
+
+
+def _columns(conn, table):
+    try:
+        return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    except Exception:
+        return set()
+
+
+def _ensure_panel_schema_fallback():
+    """Страховка, если на сервере остался старый db.py.
+
+    Создаёт критичные для панели таблицу/колонки, из-за отсутствия которых
+    падали страницы лидеров и скинов.
+    """
+    with get_db() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS inactive_requests ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "leader_id INTEGER NOT NULL, "
+            "user_id INTEGER NOT NULL, "
+            "faction_id INTEGER NOT NULL, "
+            "group_chat_id INTEGER, "
+            "requested_by INTEGER, "
+            "action TEXT NOT NULL DEFAULT 'inactive', "
+            "until_date TEXT, "
+            "reason TEXT, "
+            "status TEXT NOT NULL DEFAULT 'pending', "
+            "reviewed_by INTEGER, "
+            "reviewed_at TEXT, "
+            "review_comment TEXT, "
+            "created_at TEXT NOT NULL)"
+        )
+        columns = {
+            "leaders": {
+                "inactive_until": "TEXT",
+                "removed_reason": "TEXT",
+                "removed_by": "INTEGER",
+            },
+            "skins": {
+                "batch_id": "TEXT",
+                "source_url": "TEXT",
+            },
+        }
+        for table, wanted in columns.items():
+            existing = _columns(conn, table)
+            for name, sql_type in wanted.items():
+                if name in existing:
+                    continue
+                try:
+                    conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"
+                    )
+                except Exception:
+                    pass
+        for sql in (
+            "CREATE INDEX IF NOT EXISTS idx_inactive_req_group "
+            "ON inactive_requests(group_chat_id, status)",
+            "CREATE INDEX IF NOT EXISTS idx_skins_batch ON skins(batch_id)",
+        ):
+            try:
+                conn.execute(sql)
+            except Exception:
+                pass
 
 
 def _ensure_schema():
@@ -51,6 +117,7 @@ def _ensure_schema():
         if _schema_ready:
             return
         init_db()
+        _ensure_panel_schema_fallback()
         _schema_ready = True
 
 
@@ -224,7 +291,32 @@ def _denied_response(request, ctx, message: str, status_code: int = 403):
 # ============================================================
 @app.get("/health")
 async def health():
-    return JSONResponse({"status": "ok"})
+    try:
+        _ensure_schema()
+        with get_db() as conn:
+            tables = {
+                row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            leader_cols = _columns(conn, "leaders")
+            skin_cols = _columns(conn, "skins")
+        schema_ok = (
+            "inactive_requests" in tables
+            and "inactive_until" in leader_cols
+            and "source_url" in skin_cols
+            and "batch_id" in skin_cols
+        )
+        return JSONResponse({
+            "status": "ok" if schema_ok else "degraded",
+            "build": BUILD,
+            "schema": "ok" if schema_ok else "outdated",
+        })
+    except Exception as exc:
+        return JSONResponse(
+            {"status": "error", "build": BUILD, "error": str(exc)},
+            status_code=500,
+        )
 
 
 @app.get("/login")
