@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 import os
+import threading
 import traceback
 from contextlib import asynccontextmanager
 from urllib.parse import urlencode
@@ -37,6 +38,21 @@ COOKIE_NAME = "leadora_session"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
+_schema_ready = False
+_schema_lock = threading.Lock()
+
+
+def _ensure_schema():
+    """Гарантирует таблицы/колонки панели независимо от способа запуска."""
+    global _schema_ready
+    if _schema_ready:
+        return
+    with _schema_lock:
+        if _schema_ready:
+            return
+        init_db()
+        _schema_ready = True
+
 
 async def _inactivity_loop():
     while True:
@@ -49,7 +65,7 @@ async def _inactivity_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
+    _ensure_schema()
     try:
         await asyncio.to_thread(services.process_expired_inactivity)
     except Exception:
@@ -60,6 +76,11 @@ async def lifespan(app: FastAPI):
     finally:
         task.cancel()
 
+
+# Инициализируем/мигрируем схему сразу при импорте приложения панели:
+# так таблицы и новые колонки появятся, даже если ASGI-сервер запущен
+# без lifespan или панель поднята отдельным процессом.
+_ensure_schema()
 
 app = FastAPI(title="LEADORA Panel", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
@@ -168,6 +189,7 @@ async def _render(request: Request, ctx, template: str, status_code: int = 200, 
 
 
 async def _require_ctx(request: Request):
+    _ensure_schema()
     session = _session_from_request(request)
     if not session:
         return None, None, RedirectResponse("/login", status_code=303)
@@ -207,6 +229,7 @@ async def health():
 
 @app.get("/login")
 async def login_page(request: Request):
+    _ensure_schema()
     session = _session_from_request(request)
     current_user = None
     if session:
@@ -231,6 +254,7 @@ async def login_page(request: Request):
 
 @app.post("/login")
 async def login_submit(request: Request):
+    _ensure_schema()
     form = await request.form()
     user_id, group_chat_id = redeem_login_code(form.get("code") or "")
     if not user_id:

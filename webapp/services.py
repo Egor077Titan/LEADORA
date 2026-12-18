@@ -71,7 +71,9 @@ def list_leaders(group_chat_id, rank=None, faction_id=None):
     for row in rows:
         if row["inactive_until"]:
             try:
-                until = datetime.date.fromisoformat(row["inactive_until"][:10])
+                until = datetime.date.fromisoformat(
+                    str(row["inactive_until"])[:10]
+                )
                 row["days_to_return"] = (until - now.date()).days
             except ValueError:
                 row["days_to_return"] = None
